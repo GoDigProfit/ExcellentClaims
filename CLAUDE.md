@@ -6,9 +6,16 @@ Paper plugin (Java 25) that protects land: players claim chunks, invite members 
 
 There is no Gradle wrapper in the repo. Use Gradle 9.9 with a JDK 25, which the build asks for.
 
-- `gradle build`: compile, test and make `plugin/build/libs/ExcellentClaims-<version>-premium.jar`, the full version. This is the one on the server
+- `gradle build`: compile, test and make `plugin/build/libs/ExcellentClaims-<original version>-GDP-<our version>.jar`, the full version. This is the one on the server
 - `gradle -Plite :plugin:shadowJar`: the free version (`-lite.jar`), without Regions and Wilderness
 - `gradle :core:test`: tests only. They need no server and no database
+
+The version is `<original version>-GDP-<our version>`, such as `2.2.0-GDP-1.0.0`, in the jar name and in `plugin.yml`. Both parts are at the top of `build.gradle.kts`:
+
+- `gdpVersion` is ours. Raise it with every version that goes on the server: the last number for a fix, the middle one for a new feature, the first one for a change that needs work on the server or in other programs
+- `originalVersion` is the version of NightExpress's plugin. Change it only after merging a newer one, and keep counting `gdpVersion`
+
+The jar name changes with each version, so remove the old jar from `plugins` when you add a new one. Two of them are the same plugin twice.
 
 With a newer JDK only, pass an init script (`-I`) that sets the toolchain to that JDK and `options.release` to 25.
 

@@ -6,9 +6,14 @@ plugins {
     id("com.gradleup.shadow") version "9.4.1" apply false
 }
 
+// The version of the original plugin that this fork is based on.
+val originalVersion = "2.2.0"
+// Our own version. Raise it with every version that goes on the server.
+val gdpVersion = "1.0.0"
+
 allprojects {
     group = "su.nightexpress.excellentclaims"
-    version = "2.2.0"
+    version = "$originalVersion-GDP-$gdpVersion"
 
     // Redirect all build outputs to a centralized, hidden directory at the root.
     // This prevents VS Code from mistakenly linking to compiled submodule JARs.

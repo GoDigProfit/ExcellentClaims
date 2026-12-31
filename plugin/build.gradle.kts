@@ -25,6 +25,8 @@ dependencies {
 tasks {
     processResources {
         filteringCharset = "UTF-8"
+        // Without this, Gradle keeps the old plugin.yml when only the version changes.
+        inputs.property("version", project.version)
         filesMatching("*.yml") {
             expand(
                 "project" to project,
@@ -34,9 +36,9 @@ tasks {
     }
 
     shadowJar {
-        // Keeps the output JAR name clean (e.g., ExcellentClaims-2.0.0.jar)
+        // ExcellentClaims-<original version>-GDP-<our version>.jar
         archiveBaseName.set(rootProject.name)
-        archiveClassifier.set(if (isLiteBuild) "lite" else "premium")
+        archiveClassifier.set(if (isLiteBuild) "lite" else "")
 
         mergeServiceFiles()
 
