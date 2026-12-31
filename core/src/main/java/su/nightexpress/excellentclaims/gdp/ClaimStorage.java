@@ -19,10 +19,10 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import org.jspecify.annotations.NullMarked;
-import org.jspecify.annotations.Nullable;
 
 import su.nightexpress.excellentclaims.api.core.LifecycleComponent;
 import su.nightexpress.excellentclaims.api.rank.Rank;
+import su.nightexpress.excellentclaims.api.rule.ClaimRule;
 import su.nightexpress.nightcore.config.FileConfig;
 import su.nightexpress.nightcore.util.FileUtil;
 
@@ -45,7 +45,8 @@ public final class ClaimStorage implements LifecycleComponent {
     private final Map<ClaimKey, Optional<ClaimRecord>> pending = new LinkedHashMap<>();
     /** The changes whose failure is already in the log. */
     private final Set<Object>                          reported = new HashSet<>();
-    private @Nullable List<RankRecord>                 pendingRanks;
+    /** Copies of config files that are not in the database yet, by what they contain. */
+    private final Map<String, Work>                    pendingCopies = new LinkedHashMap<>();
 
     public ClaimStorage(Logger logger, ClaimDatabase database) {
         this.logger = logger;
@@ -105,8 +106,18 @@ public final class ClaimStorage implements LifecycleComponent {
     }
 
     public void saveRanks(Collection<Rank> ranks) {
+        List<RankRecord> records = ranks.stream().map(RankRecord::of).toList();
+        this.copy("the member ranks", () -> this.database.saveRanks(records));
+    }
+
+    public void saveRules(Collection<? extends ClaimRule<?>> rules) {
+        List<RuleRecord> records = rules.stream().map(RuleRecord::of).toList();
+        this.copy("the names and icons of the rules", () -> this.database.saveRules(records));
+    }
+
+    private void copy(String what, Work work) {
         synchronized (this.pending) {
-            this.pendingRanks = ranks.stream().map(RankRecord::of).toList();
+            this.pendingCopies.put(what, work);
         }
         this.flushSoon();
     }
@@ -117,17 +128,17 @@ public final class ClaimStorage implements LifecycleComponent {
     }
 
     private void flush() {
-        List<RankRecord> ranks;
+        Map<String, Work> copies;
         Map<ClaimKey, Optional<ClaimRecord>> changes;
         synchronized (this.pending) {
-            ranks = this.pendingRanks;
+            copies = new LinkedHashMap<>(this.pendingCopies);
             changes = new LinkedHashMap<>(this.pending);
         }
 
-        if (ranks != null) {
-            if (this.attempt("the member ranks", () -> this.database.saveRanks(ranks))) {
+        for (Map.Entry<String, Work> copy : copies.entrySet()) {
+            if (this.attempt(copy.getKey(), copy.getValue())) {
                 synchronized (this.pending) {
-                    if (this.pendingRanks == ranks) this.pendingRanks = null;
+                    this.pendingCopies.remove(copy.getKey(), copy.getValue());
                 }
             }
             else if (!this.database.isReachable()) return;

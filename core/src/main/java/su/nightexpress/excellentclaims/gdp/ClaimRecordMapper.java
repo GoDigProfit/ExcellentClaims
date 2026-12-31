@@ -181,7 +181,7 @@ public final class ClaimRecordMapper {
         return children;
     }
 
-    private static @Nullable String readJson(ConfigurationSection config, String path) {
+    static @Nullable String readJson(ConfigurationSection config, String path) {
         Object value = config.get(path);
         return value == null ? null : GSON.toJson(toPlain(value));
     }

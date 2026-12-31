@@ -35,7 +35,7 @@ With a newer JDK only, pass an init script (`-I`) that sets the toolchain to tha
 - A new value in a claim needs its path in `ClaimRecordMapper`, a column or table in `ClaimDatabase`, and a test. Otherwise it is lost with the database on. A new rule needs nothing.
 - `CREATE TABLE IF NOT EXISTS` does not change existing tables: a change needs an `ALTER TABLE` for databases that already have them.
 - The plugin only uses the rows of its own `server_id`. The tables are only read when a world loads, so other programs must not write to them.
-- `ranks.yml` is the source of the ranks. The database only has a copy.
+- The config files are the source of the ranks (`config/ranks/ranks.yml`) and of the names, descriptions and icons of the rules (`rules/`). The database only has a copy, made at each start and reload.
 - The MySQL driver comes from Paper.
 - The code is written for nightcore 2.17.2, the version on the server. Check `MemoryConfig` after an update: it depends on how nightcore's `FileConfig` works.
 - Keep `README.md` and this file up to date.

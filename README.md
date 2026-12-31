@@ -45,6 +45,7 @@ If the database is not reachable when the server starts, the plugin does not sta
 | `claims_chunks` | The chunks of each land |
 | `claims_owners`, `claims_members` | The players of each claim, and the rank of each member |
 | `claims_rules` | The rules that were changed in each claim, with their value as JSON |
+| `claims_rule_definitions` | The name, description and icon of every rule, a copy of the files in `rules`. Names and descriptions can contain the plugin's formatting tags, like `<red>` |
 | `claims_ranks`, `claims_rank_permissions` | A copy of `config/ranks/ranks.yml`. A rank also has the permissions of all ranks with a lower priority |
 
-`module` is `lands`, `regions` or `wilderness`. The plugin only reads claims when a world loads, so do not change these tables while the server runs: the plugin does not see it and can write over it. Change ranks in `ranks.yml`, not in the database.
+`module` is `lands`, `regions` or `wilderness`. The plugin only reads claims when a world loads, so do not change these tables while the server runs: the plugin does not see it and can write over it. Change ranks in `ranks.yml` and rule names in the files in `rules`, not in the database. `/claimsreload` copies them again.

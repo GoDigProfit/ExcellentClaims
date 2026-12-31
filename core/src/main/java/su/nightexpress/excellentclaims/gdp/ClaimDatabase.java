@@ -99,6 +99,15 @@ public final class ClaimDatabase implements AutoCloseable {
               PRIMARY KEY (server_id, rank_id, permission),
               FOREIGN KEY (server_id, rank_id) REFERENCES claims_ranks (server_id, rank_id) ON DELETE CASCADE
             """ + OPTIONS,
+        """
+            CREATE TABLE IF NOT EXISTS claims_rule_definitions (
+              server_id INT NOT NULL,
+              rule_id VARCHAR(128) NOT NULL,
+              name TEXT NOT NULL,
+              description JSON NOT NULL,
+              icon JSON NOT NULL,
+              PRIMARY KEY (server_id, rule_id)
+            """ + OPTIONS,
     };
 
     private static final String THIS_CLAIM = " WHERE server_id = ? AND module = ? AND world = ? AND claim_id = ?";
@@ -362,6 +371,30 @@ public final class ClaimDatabase implements AutoCloseable {
                 }
                 saveRank.executeBatch();
                 savePermission.executeBatch();
+            }
+        });
+    }
+
+    /** Makes the rule definitions in the database the same as these. */
+    public synchronized void saveRules(List<RuleRecord> rules) throws SQLException {
+        this.inTransaction(connection -> {
+            try (PreparedStatement delete = connection.prepareStatement(
+                "DELETE FROM claims_rule_definitions WHERE server_id = ?")) {
+                delete.setInt(1, this.serverId);
+                delete.executeUpdate();
+            }
+            try (PreparedStatement save = connection.prepareStatement("""
+                INSERT INTO claims_rule_definitions (server_id, rule_id, name, description, icon)
+                VALUES (?, ?, ?, ?, ?)""")) {
+                for (RuleRecord rule : rules) {
+                    save.setInt(1, this.serverId);
+                    save.setString(2, rule.id());
+                    save.setString(3, rule.name());
+                    save.setString(4, ClaimRecordMapper.toJson(rule.description()));
+                    save.setString(5, rule.icon());
+                    save.addBatch();
+                }
+                save.executeBatch();
             }
         });
     }

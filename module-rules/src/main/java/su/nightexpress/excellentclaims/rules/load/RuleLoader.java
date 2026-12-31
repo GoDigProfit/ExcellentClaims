@@ -6,6 +6,7 @@ import java.util.Map;
 import java.util.logging.Logger;
 
 import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 
 import su.nightexpress.excellentclaims.api.core.LifecycleComponent;
 import su.nightexpress.excellentclaims.api.rule.ClaimRule;
@@ -15,6 +16,7 @@ import su.nightexpress.excellentclaims.api.rule.RuleDefinition;
 import su.nightexpress.excellentclaims.api.rule.RuleSpec;
 import su.nightexpress.excellentclaims.api.rule.RuleType;
 import su.nightexpress.excellentclaims.api.rule.context.ActionContext;
+import su.nightexpress.excellentclaims.gdp.ClaimStorage;
 import su.nightexpress.excellentclaims.rules.RuleRegistry;
 import su.nightexpress.excellentclaims.rules.registry.RegisteredRule;
 import su.nightexpress.nightcore.bridge.key.AdaptedKey;
@@ -33,10 +35,16 @@ public class RuleLoader implements LifecycleComponent {
 
     private final Map<AdaptedKey, RuleSpec<?, ?>> ruleSpecs;
 
-    public RuleLoader(KeyDomain domain, KeyPathResolver pathResolver, RuleRegistry registry, Logger logger) {
+    /** The database that gets a copy of the names, descriptions and icons, or null. */
+    @Nullable
+    private final ClaimStorage storage;
+
+    public RuleLoader(KeyDomain domain, KeyPathResolver pathResolver, RuleRegistry registry, Logger logger,
+                      @Nullable ClaimStorage storage) {
         this.domain = domain;
         this.pathResolver = pathResolver;
         this.registry = registry;
+        this.storage = storage;
         //this.logger = logger;
 
         this.ruleSpecs = new HashMap<>();
@@ -73,6 +81,7 @@ public class RuleLoader implements LifecycleComponent {
             Path file = this.pathResolver.resolveFile(key);
             this.loadRule(key, spec, file, "");
         });
+        if (this.storage != null) this.storage.saveRules(this.registry.values());
     }
 
     @SuppressWarnings("unchecked")

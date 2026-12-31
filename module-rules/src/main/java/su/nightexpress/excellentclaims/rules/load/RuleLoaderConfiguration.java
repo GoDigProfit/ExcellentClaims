@@ -5,6 +5,7 @@ import java.util.logging.Logger;
 
 import su.nightexpress.excellentclaims.api.ClaimPlugin;
 import su.nightexpress.excellentclaims.api.core.DependencyContainer;
+import su.nightexpress.excellentclaims.gdp.ClaimStorage;
 import su.nightexpress.excellentclaims.rules.RuleRegistry;
 import su.nightexpress.excellentclaims.rules.RulesModule;
 import su.nightexpress.nightcore.bridge.key.KeyDomain;
@@ -25,7 +26,8 @@ public final class RuleLoaderConfiguration {
 
         KeyPathResolver pathResolver = KeyPathResolver.of(dir, domain);
 
-        RuleLoader loader = new RuleLoader(domain, pathResolver, rules, logger);
+        RuleLoader loader = new RuleLoader(domain, pathResolver, rules, logger,
+            container.getOrNull(ClaimStorage.class));
 
         container.register(RuleLoader.class, loader);
 
