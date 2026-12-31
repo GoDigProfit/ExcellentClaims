@@ -1,6 +1,8 @@
 package su.nightexpress.excellentclaims.gdp.rent.ui;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 import java.util.stream.IntStream;
 
@@ -18,11 +20,13 @@ import org.jspecify.annotations.Nullable;
 
 import su.nightexpress.excellentclaims.api.ClaimPlugin;
 import su.nightexpress.excellentclaims.api.service.ActionResult;
+import su.nightexpress.excellentclaims.gdp.RuleChangeGuard;
 import su.nightexpress.excellentclaims.gdp.rent.ChunkRent;
 import su.nightexpress.excellentclaims.gdp.rent.RentContract;
 import su.nightexpress.excellentclaims.gdp.rent.RentLang;
 import su.nightexpress.excellentclaims.gdp.rent.RentMoney;
 import su.nightexpress.excellentclaims.gdp.rent.RentService;
+import su.nightexpress.excellentclaims.gdp.rent.RuleRequest;
 import su.nightexpress.nightcore.config.FileConfig;
 import su.nightexpress.nightcore.locale.entry.IconLocale;
 import su.nightexpress.nightcore.ui.inventory.action.ActionContext;
@@ -44,18 +48,24 @@ final class RentMenu extends AbstractObjectMenu<RentView> {
     private static final int MIDDLE = 13;
     private static final int RIGHT  = 15;
     private static final int BACK   = 22;
+    /** Below the rules of the owner. */
+    private static final int HISTORY = 24;
 
     private final RentUI      ui;
     private final RentService service;
     private final RentMoney   money;
     private final RuleTexts   ruleTexts;
+    /** Asking for rules makes requests in the database, so owners can not do it too fast. */
+    private final RuleChangeGuard guard;
 
-    RentMenu(ClaimPlugin plugin, RentUI ui, RentService service, RentMoney money, RuleTexts ruleTexts) {
+    RentMenu(ClaimPlugin plugin, RentUI ui, RentService service, RentMoney money, RuleTexts ruleTexts,
+             RuleChangeGuard guard) {
         super(plugin, MenuType.GENERIC_9X3, "Rent of chunk " + RentLang.CHUNK, RentView.class);
         this.ui = ui;
         this.service = service;
         this.money = money;
         this.ruleTexts = ruleTexts;
+        this.guard = guard;
     }
 
     @Override
@@ -110,16 +120,22 @@ final class RentMenu extends AbstractObjectMenu<RentView> {
         }
 
         items.add(this.item(view, this.head(view), RentLang.OWNER_RENTER, MIDDLE, null));
-        if (view.rules().equals(contract.rules()) && contract.proposedRules() == null) {
+        if (contract.rulesToAsk(view.rules()).isEmpty()) {
             items.add(this.item(view, Material.WRITTEN_BOOK, RentLang.OWNER_RULES_SAME, RIGHT, null));
-            return;
         }
+        else {
+            items.add(this.item(view, Material.WRITABLE_BOOK, RentLang.OWNER_RULES_DIFFERENT, RIGHT, click -> {
+                if (!this.guard.allows(click.getPlayer())) return;
+                this.ui.finish(click.getPlayer(), view, this.service.askRules(click.getPlayer(), view.place(), rent));
+            }));
+        }
+        if (!contract.requests().isEmpty()) {
+            items.add(this.item(view, Material.BOOKSHELF, RentLang.OWNER_HISTORY, HISTORY, this.openHistory(view)));
+        }
+    }
 
-        // When the land changed again after the owner asked, a click asks for the newest rules.
-        boolean waiting = view.rules().equals(contract.proposedRules()) || view.rules().equals(contract.rules());
-        items.add(this.item(view, Material.WRITABLE_BOOK,
-            waiting ? RentLang.OWNER_RULES_PROPOSED : RentLang.OWNER_RULES_DIFFERENT, RIGHT, click -> this.ui.finish(
-                click.getPlayer(), view, this.service.proposeRules(click.getPlayer(), view.place(), rent))));
+    private Consumer<ActionContext> openHistory(RentView view) {
+        return click -> this.ui.open(click.getPlayer(), view.place(), view.fromManager(), true);
     }
 
     private void addRenterItems(RentView view, List<MenuItem> items) {
@@ -127,17 +143,9 @@ final class RentMenu extends AbstractObjectMenu<RentView> {
         if (rent == null || rent.contract() == null) return;
 
         items.add(this.item(view, this.head(view), RentLang.RENTER_TERMS, LEFT, null));
-        if (rent.contract().proposedRules() == null) {
-            items.add(this.item(view, Material.WRITTEN_BOOK, RentLang.OFFER_RULES, MIDDLE, null));
-        }
-        else {
-            items.add(this.item(view, Material.WRITABLE_BOOK, RentLang.RENTER_NEW_RULES_ICON, MIDDLE, click -> {
-                InventoryClickEvent event = click.getEvent();
-                if (!event.isLeftClick() && !event.isRightClick()) return;
-                this.ui.finish(click.getPlayer(), view,
-                    this.service.answerRules(click.getPlayer(), view.place(), rent, event.isLeftClick()));
-            }));
-        }
+        boolean asked = !rent.contract().waitingRequests().isEmpty();
+        items.add(this.item(view, asked ? Material.WRITABLE_BOOK : Material.WRITTEN_BOOK,
+            asked ? RentLang.RENTER_ASKED_RULES : RentLang.RENTER_RULES, MIDDLE, this.openHistory(view)));
         items.add(this.item(view, Material.OAK_DOOR, RentLang.RENTER_LEAVE, RIGHT,
             click -> this.ui.dialogs().confirmLeave(click.getPlayer(), view, rent)));
     }
@@ -189,7 +197,8 @@ final class RentMenu extends AbstractObjectMenu<RentView> {
                     .with(RentLang.PERIOD, () -> RentLang.period(rent.terms().period()).text());
             }
             if (contract != null) {
-                ctx.with(RentLang.NEXT_PAYMENT, () -> TimeFormats.formatDateTime(contract.nextPaymentAt()))
+                ctx.with(CommonPlaceholders.GENERIC_AMOUNT, () -> String.valueOf(contract.waitingRequests().size()))
+                    .with(RentLang.NEXT_PAYMENT, () -> TimeFormats.formatDateTime(contract.nextPaymentAt()))
                     .with(RentLang.LAST_PAYMENT, () -> contract.lastPaymentAt() == null ? RentLang.NEVER.text()
                         : this.money.format(contract.lastPaymentAmount()) + ", " +
                             TimeFormats.formatDateTime(contract.lastPaymentAt()));
@@ -213,11 +222,16 @@ final class RentMenu extends AbstractObjectMenu<RentView> {
         RentContract contract = rent == null ? null : rent.contract();
         if (contract == null) return this.ruleTexts.all(view.rules());
         if (view.role() == RentView.Role.OWNER) {
-            boolean waiting = contract.proposedRules() != null && view.rules().equals(contract.rules());
-            return this.ruleTexts.differences(contract.rules(), waiting ? contract.proposedRules() : view.rules());
+            return this.ruleTexts.differences(contract.rules(), view.rules(), contract.rulesToAsk(view.rules()));
         }
-        return contract.proposedRules() == null ? this.ruleTexts.all(contract.rules())
-            : this.ruleTexts.differences(contract.rules(), contract.proposedRules());
+
+        List<RuleRequest> asked = contract.waitingRequests();
+        if (asked.isEmpty()) return this.ruleTexts.all(contract.rules());
+        Map<String, String> wanted = new HashMap<>();
+        for (RuleRequest request : asked) {
+            if (request.newValue() != null) wanted.put(request.rule(), request.newValue());
+        }
+        return this.ruleTexts.differences(contract.rules(), wanted, asked.stream().map(RuleRequest::rule).toList());
     }
 
     @Override

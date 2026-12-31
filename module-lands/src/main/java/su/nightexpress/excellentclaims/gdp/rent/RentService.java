@@ -1,7 +1,9 @@
 package su.nightexpress.excellentclaims.gdp.rent;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -16,6 +18,8 @@ import org.jspecify.annotations.Nullable;
 import su.nightexpress.excellentclaims.api.MessageDispatcher;
 import su.nightexpress.excellentclaims.api.claim.ClaimPermissionAPI;
 import su.nightexpress.excellentclaims.api.core.id.Identifier;
+import su.nightexpress.excellentclaims.api.rule.ClaimRule;
+import su.nightexpress.excellentclaims.api.rule.RulesAPI;
 import su.nightexpress.excellentclaims.api.service.ActionResult;
 import su.nightexpress.excellentclaims.gdp.GdpSettings;
 import su.nightexpress.excellentclaims.gdp.rent.RentPayment.Kind;
@@ -38,11 +42,15 @@ public final class RentService {
     /** How long to wait before asking a renter without enough money again. */
     private static final long RETRY_MILLIS = TimeUnit.MINUTES.toMillis(5);
 
+    /** The most rules that a chat message names. */
+    private static final int MAX_NAMES = 5;
+
     private final RentRegistry       rents;
     private final GdpSettings        settings;
     private final LandsRepository    lands;
     private final ClaimPermissionAPI permissions;
     private final RentMoney          money;
+    private final RulesAPI           rules;
     private final MessageDispatcher  messages;
 
     /** The rents with a payment that is not finished. Nothing else can change them. */
@@ -54,12 +62,14 @@ public final class RentService {
                        LandsRepository lands,
                        ClaimPermissionAPI permissions,
                        RentMoney money,
+                       RulesAPI rules,
                        MessageDispatcher messages) {
         this.rents = rents;
         this.settings = settings;
         this.lands = lands;
         this.permissions = permissions;
         this.money = money;
+        this.rules = rules;
         this.messages = messages;
     }
 
@@ -119,21 +129,46 @@ public final class RentService {
         return ActionResult.ok(RentLang.OFFER_STOPPED, this.about(place, 0));
     }
 
-    /** Asks the renter to agree to the rules that the land has now, or takes that back when it was asked already. */
-    public ActionResult proposeRules(Player player, RentPlace place, ChunkRent seen) {
+    /** Asks the renter for each rule that the land has now and the chunk not. */
+    public ActionResult askRules(Player player, RentPlace place, ChunkRent seen) {
         RentContract contract = seen.contract();
-        if (!this.isCurrent(place, seen) || contract == null) return ActionResult.fail(RentLang.CHANGED);
+        if (contract == null) return ActionResult.fail(RentLang.CHANGED);
+
+        return this.askRules(player, place, seen, contract, contract.rulesToAsk(RuleSnapshot.of(place.land().getRules())));
+    }
+
+    /** Asks once more for a rule that the renter refused. */
+    public ActionResult askAgain(Player player, RentPlace place, ChunkRent seen, RuleRequest request) {
+        RentContract contract = seen.contract();
+        if (contract == null || !contract.canAskAgain(request, RuleSnapshot.of(place.land().getRules()))) {
+            return ActionResult.fail(RentLang.CHANGED);
+        }
+        return this.askRules(player, place, seen, contract, List.of(request.rule()));
+    }
+
+    private ActionResult askRules(Player player, RentPlace place, ChunkRent seen, RentContract contract,
+                                  List<String> rules) {
+        if (!this.isCurrent(place, seen) || rules.isEmpty()) return ActionResult.fail(RentLang.CHANGED);
         if (!this.canManage(player, place.land())) return ActionResult.fail(RentLang.NOT_OWNER);
 
-        Map<String, String> rules = RuleSnapshot.of(place.land().getRules());
-        if (rules.equals(contract.proposedRules()) || rules.equals(contract.rules())) {
-            this.rents.put(seen.withContract(contract.withRules(contract.rules(), null)));
-            return ActionResult.ok(RentLang.RULES_TAKEN_BACK);
-        }
-
-        this.rents.put(seen.withContract(contract.withRules(contract.rules(), rules)));
+        this.rents.put(seen.withContract(contract.ask(player.getUniqueId(), System.currentTimeMillis(), rules,
+            RuleSnapshot.of(place.land().getRules()))));
         this.tell(contract.renter(), RentLang.RENTER_NEW_RULES, place, 0);
-        return ActionResult.ok(RentLang.RULES_PROPOSED);
+        return ActionResult.ok(RentLang.RULES_ASKED, this.about(place, 0).andThen(ctx -> ctx
+            .with(RentLang.RULES, () -> this.namesOf(rules))));
+    }
+
+    public ActionResult takeBack(Player player, RentPlace place, ChunkRent seen, RuleRequest request) {
+        RentContract contract = seen.contract();
+        if (!this.isCurrent(place, seen) || contract == null || !request.isWaiting()) {
+            return ActionResult.fail(RentLang.CHANGED);
+        }
+        if (!this.canManage(player, place.land())) return ActionResult.fail(RentLang.NOT_OWNER);
+
+        this.rents.put(seen.withContract(contract.answer(player.getUniqueId(), System.currentTimeMillis(),
+            List.of(request), RuleRequest.State.TAKEN_BACK)));
+        return ActionResult.ok(RentLang.RULES_TAKEN_BACK, this.about(place, 0).andThen(ctx -> ctx
+            .with(RentLang.RULES, () -> this.namesOf(List.of(request.rule())))));
     }
 
     // For the renter
@@ -177,17 +212,39 @@ public final class RentService {
         return ActionResult.ok(RentLang.LEFT, this.about(place, 0));
     }
 
-    public ActionResult answerRules(Player player, RentPlace place, ChunkRent seen, boolean accept) {
+    /** @param requests those that the renter answers now. The others keep waiting */
+    public ActionResult answerRules(Player player, RentPlace place, ChunkRent seen, List<RuleRequest> requests,
+                                    boolean accept) {
         RentContract contract = seen.contract();
-        if (!this.isCurrent(place, seen) || contract == null || !isRenter(player, seen)) {
+        if (!this.isCurrent(place, seen) || contract == null || !isRenter(player, seen) || requests.isEmpty()
+            || !requests.stream().allMatch(RuleRequest::isWaiting)) {
             return ActionResult.fail(RentLang.CHANGED);
         }
-        Map<String, String> proposed = contract.proposedRules();
-        if (proposed == null) return ActionResult.fail(RentLang.CHANGED);
 
-        this.rents.put(seen.withContract(contract.withRules(accept ? proposed : contract.rules(), null)));
-        this.tellOwner(accept ? RentLang.OWNER_RULES_ACCEPTED : RentLang.OWNER_RULES_REFUSED, place, player.getName());
-        return ActionResult.ok(accept ? RentLang.RULES_ACCEPTED : RentLang.RULES_REFUSED);
+        this.rents.put(seen.withContract(contract.answer(player.getUniqueId(), System.currentTimeMillis(), requests,
+            accept ? RuleRequest.State.ACCEPTED : RuleRequest.State.REFUSED)));
+
+        Consumer<PlaceholderContext.Builder> about = this.about(place, 0).andThen(ctx -> ctx
+            .with(CommonPlaceholders.GENERIC_NAME, player::getName)
+            .with(RentLang.RULES, () -> this.namesOf(requests.stream().map(RuleRequest::rule).toList())));
+        UUID ownerId = ownerOf(place.land());
+        Player owner = ownerId == null ? null : Bukkit.getPlayer(ownerId);
+        if (owner != null) {
+            this.messages.send(accept ? RentLang.OWNER_RULES_ACCEPTED : RentLang.OWNER_RULES_REFUSED, owner, about);
+        }
+        return ActionResult.ok(accept ? RentLang.RULES_ACCEPTED : RentLang.RULES_REFUSED, about);
+    }
+
+    private String namesOf(List<String> ids) {
+        List<String> names = new ArrayList<>();
+        for (ClaimRule<?> rule : this.rules.getRegistry().values()) {
+            if (ids.contains(rule.key().asString())) names.add(rule.getDisplayName());
+        }
+        names.sort(null);
+        if (names.size() <= MAX_NAMES) return String.join(", ", names);
+
+        return String.join(", ", names.subList(0, MAX_NAMES)) + " " + RentLang.MORE_RULES.text()
+            .replace(CommonPlaceholders.GENERIC_AMOUNT, String.valueOf(names.size() - MAX_NAMES));
     }
 
     public static boolean isRenter(Player player, @Nullable ChunkRent rent) {
@@ -281,7 +338,7 @@ public final class RentService {
 
             double price = rent.terms().rentPrice();
             if (contract.late()) this.tellLate(place, contract, price);
-            if (contract.proposedRules() != null) {
+            if (!contract.waitingRequests().isEmpty()) {
                 this.tell(player.getUniqueId(), RentLang.RENTER_NEW_RULES, place, price);
             }
             if (rent.hasNewTerms()) this.tell(player.getUniqueId(), RentLang.RENTER_NEW_TERMS, place, price);

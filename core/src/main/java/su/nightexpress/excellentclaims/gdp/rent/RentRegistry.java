@@ -3,6 +3,7 @@ package su.nightexpress.excellentclaims.gdp.rent;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -60,17 +61,34 @@ public final class RentRegistry {
     }
 
     public void put(ChunkRent rent) {
-        this.rents.put(rent.key(), rent);
+        ChunkRent before = this.rents.put(rent.key(), rent);
         this.claims.remove(rent.key());
         this.storage.saveRent(rent);
+        this.saveRequests(rent.key(), before == null ? null : before.contract(), rent.contract());
+    }
+
+    /** Saves what is new in the rule requests of a chunk. Those that still wait end with the contract. */
+    private void saveRequests(RentKey key, @Nullable RentContract before, @Nullable RentContract after) {
+        if (after != null) {
+            Set<RuleRequest> known = before == null ? Set.of() : Set.copyOf(before.requests());
+            after.requests().stream().filter(request -> !known.contains(request))
+                .forEach(request -> this.storage.saveRequest(new SavedRequest(key, after.renter(), request)));
+        }
+        else if (before != null) {
+            long now = System.currentTimeMillis();
+            before.waitingRequests().forEach(request -> this.storage.saveRequest(
+                new SavedRequest(key, before.renter(), request.close(RuleRequest.State.ENDED, null, now))));
+        }
     }
 
     /** Makes a chunk not for rent. */
     public void remove(RentKey key) {
-        if (this.rents.remove(key) == null) return;
+        ChunkRent before = this.rents.remove(key);
+        if (before == null) return;
 
         this.claims.remove(key);
         this.storage.deleteRent(key);
+        this.saveRequests(key, before.contract(), null);
     }
 
     public void log(RentPayment payment) {

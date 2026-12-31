@@ -1,6 +1,12 @@
 package su.nightexpress.excellentclaims.gdp.rent;
 
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.UUID;
 
 import org.jspecify.annotations.NullMarked;
@@ -15,7 +21,7 @@ import org.jspecify.annotations.Nullable;
  * @param late              if the renter could not pay the rent that is due
  * @param rules             the rules on the chunk, by their id, with their value as JSON. They stay the same whatever
  *                          the owner changes in the land
- * @param proposedRules     the rules that the owner wants instead, or null. They need the agreement of the renter
+ * @param requests          the rule changes that the owner asked for during this contract, the oldest first
  */
 @NullMarked
 public record RentContract(UUID renter,
@@ -25,11 +31,11 @@ public record RentContract(UUID renter,
                            double lastPaymentAmount,
                            boolean late,
                            Map<String, String> rules,
-                           @Nullable Map<String, String> proposedRules) {
+                           List<RuleRequest> requests) {
 
     /** The purchase price covers the first period. */
     public static RentContract start(UUID renter, long now, RentPeriod period, Map<String, String> rules) {
-        return new RentContract(renter, now, now + period.millis(), null, 0, false, rules, null);
+        return new RentContract(renter, now, now + period.millis(), null, 0, false, rules, List.of());
     }
 
     public boolean isDue(long now) {
@@ -67,11 +73,71 @@ public record RentContract(UUID renter,
 
     private RentContract withPayment(long next, @Nullable Long lastAt, double lastAmount, boolean late) {
         return new RentContract(this.renter, this.startedAt, next, lastAt, lastAmount, late, this.rules,
-            this.proposedRules);
+            this.requests);
     }
 
-    public RentContract withRules(Map<String, String> rules, @Nullable Map<String, String> proposedRules) {
+    // Rules
+
+    public List<RuleRequest> waitingRequests() {
+        return this.requests.stream().filter(RuleRequest::isWaiting).toList();
+    }
+
+    private @Nullable RuleRequest lastRequest(String rule) {
+        return this.requests.stream().filter(request -> request.rule().equals(rule)).reduce((first, last) -> last)
+            .orElse(null);
+    }
+
+    /**
+     * The rules that differ from those of the land, and that the renter did not get to see yet. A refused one is only
+     * asked again when the owner chooses it.
+     */
+    public List<String> rulesToAsk(Map<String, String> land) {
+        TreeSet<String> rules = new TreeSet<>(this.rules.keySet());
+        rules.addAll(land.keySet());
+        rules.removeIf(rule -> {
+            if (Objects.equals(this.rules.get(rule), land.get(rule))) return true;
+
+            RuleRequest last = this.lastRequest(rule);
+            return last != null && (last.isWaiting() || last.state() == RuleRequest.State.REFUSED)
+                && Objects.equals(last.newValue(), land.get(rule));
+        });
+        return List.copyOf(rules);
+    }
+
+    /** If the owner can ask for something again that was refused, because the land still has that value. */
+    public boolean canAskAgain(RuleRequest request, Map<String, String> land) {
+        return request.state() == RuleRequest.State.REFUSED && request.equals(this.lastRequest(request.rule()))
+            && Objects.equals(request.newValue(), land.get(request.rule()))
+            && !Objects.equals(request.newValue(), this.rules.get(request.rule()));
+    }
+
+    /** Asks for the values that the land has. Older requests for the same rules that still wait are taken back. */
+    public RentContract ask(UUID player, long now, Collection<String> rules, Map<String, String> land) {
+        List<RuleRequest> replaced = this.requests.stream()
+            .filter(request -> request.isWaiting() && rules.contains(request.rule())).toList();
+        List<RuleRequest> all = new ArrayList<>(this.answer(player, now, replaced, RuleRequest.State.TAKEN_BACK).requests);
+        for (String rule : rules) {
+            all.add(RuleRequest.ask(player, now, rule, this.rules.get(rule), land.get(rule)));
+        }
+        return this.withRules(this.rules, all);
+    }
+
+    /** Closes requests. Accepted ones change the rules of the chunk. */
+    public RentContract answer(UUID player, long now, Collection<RuleRequest> answered, RuleRequest.State state) {
+        Map<String, String> rules = new TreeMap<>(this.rules);
+        if (state == RuleRequest.State.ACCEPTED) {
+            for (RuleRequest request : answered) {
+                if (request.newValue() == null) rules.remove(request.rule());
+                else rules.put(request.rule(), request.newValue());
+            }
+        }
+        return this.withRules(rules, this.requests.stream()
+            .map(request -> answered.contains(request) ? request.close(state, player, now) : request)
+            .toList());
+    }
+
+    private RentContract withRules(Map<String, String> rules, List<RuleRequest> requests) {
         return new RentContract(this.renter, this.startedAt, this.nextPaymentAt, this.lastPaymentAt,
-            this.lastPaymentAmount, this.late, rules, proposedRules);
+            this.lastPaymentAmount, this.late, rules, List.copyOf(requests));
     }
 }

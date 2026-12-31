@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
@@ -31,6 +32,8 @@ import su.nightexpress.excellentclaims.gdp.rent.RentKey;
 import su.nightexpress.excellentclaims.gdp.rent.RentPayment;
 import su.nightexpress.excellentclaims.gdp.rent.RentPeriod;
 import su.nightexpress.excellentclaims.gdp.rent.RentTerms;
+import su.nightexpress.excellentclaims.gdp.rent.RuleRequest;
+import su.nightexpress.excellentclaims.gdp.rent.SavedRequest;
 
 /**
  * The tables of this plugin. Several Minecraft servers can share them: this only reads and writes the rows of one
@@ -133,7 +136,6 @@ public final class ClaimDatabase implements AutoCloseable {
               last_payment_amount DOUBLE NULL,
               late BOOLEAN NOT NULL,
               rules JSON NULL,
-              proposed_rules JSON NULL,
               PRIMARY KEY (server_id, module, world, claim_id, chunk_x, chunk_z),
               KEY claims_rents_renter (renter_id),
             """ + CLAIM_REFERENCE + OPTIONS,
@@ -149,6 +151,22 @@ public final class ClaimDatabase implements AutoCloseable {
               PRIMARY KEY (payment_id),
               KEY claims_rent_payments_renter (renter_id, paid_at),
               KEY claims_rent_payments_owner (owner_id, paid_at)
+            """ + OPTIONS,
+        "CREATE TABLE IF NOT EXISTS claims_rent_rule_requests (request_id CHAR(36) NOT NULL," + CLAIM_KEY + """
+              chunk_x INT NOT NULL,
+              chunk_z INT NOT NULL,
+              renter_id CHAR(36) NOT NULL,
+              rule_id VARCHAR(128) NOT NULL,
+              old_value JSON NULL,
+              new_value JSON NULL,
+              asked_by CHAR(36) NOT NULL,
+              asked_at DATETIME(3) NOT NULL,
+              state VARCHAR(16) NOT NULL,
+              answered_by CHAR(36) NULL,
+              answered_at DATETIME(3) NULL,
+              PRIMARY KEY (request_id),
+              KEY claims_rent_rule_requests_chunk (server_id, module, world, claim_id, chunk_x, chunk_z),
+              KEY claims_rent_rule_requests_renter (renter_id, asked_at)
             """ + OPTIONS,
     };
 
@@ -442,20 +460,21 @@ public final class ClaimDatabase implements AutoCloseable {
     }
 
     public synchronized List<ChunkRent> loadRents() throws SQLException {
+        Map<RentKey, List<RuleRequest>> requests = this.loadRequests();
         List<ChunkRent> rents = new ArrayList<>();
         try (PreparedStatement query = this.connect().prepareStatement("""
             SELECT module, world, claim_id, chunk_x, chunk_z, purchase_price, rent_price, period_days, terms_changed_at,
-              renter_id, started_at, next_payment_at, last_payment_at, last_payment_amount, late, rules, proposed_rules
+              renter_id, started_at, next_payment_at, last_payment_at, last_payment_amount, late, rules
             FROM claims_rents WHERE server_id = ?""")) {
             query.setInt(1, this.serverId);
             try (ResultSet row = query.executeQuery()) {
-                while (row.next()) rents.add(readRent(row));
+                while (row.next()) rents.add(readRent(row, requests));
             }
         }
         return rents;
     }
 
-    private static ChunkRent readRent(ResultSet row) throws SQLException {
+    private static ChunkRent readRent(ResultSet row, Map<RentKey, List<RuleRequest>> requests) throws SQLException {
         RentKey key = new RentKey(new ClaimKey(row.getString(1), row.getString(2), row.getString(3)), row.getInt(4),
             row.getInt(5));
         RentTerms terms = new RentTerms(row.getDouble(6), row.getDouble(7), RentPeriod.ofDays(row.getInt(8)));
@@ -463,13 +482,39 @@ public final class ClaimDatabase implements AutoCloseable {
         String renter = row.getString(10);
         RentContract contract = null;
         if (renter != null) {
-            String proposed = row.getString(17);
             contract = new RentContract(UUID.fromString(renter), readTime(row, 11), readTime(row, 12),
                 row.getObject(13) == null ? null : readTime(row, 13), row.getDouble(14), row.getBoolean(15),
                 ClaimRecordMapper.rulesFromJson(row.getString(16)),
-                proposed == null ? null : ClaimRecordMapper.rulesFromJson(proposed));
+                List.copyOf(requests.getOrDefault(key, List.of())));
         }
         return new ChunkRent(key, terms, readTime(row, 9), contract);
+    }
+
+    /** The rule requests of the players who rent a chunk now. Those of earlier renters stay in the database. */
+    private Map<RentKey, List<RuleRequest>> loadRequests() throws SQLException {
+        Map<RentKey, List<RuleRequest>> requests = new HashMap<>();
+        try (PreparedStatement query = this.connect().prepareStatement("""
+            SELECT module, world, claim_id, chunk_x, chunk_z, request_id, asked_by, asked_at, rule_id, old_value,
+              new_value, state, answered_by, answered_at
+            FROM claims_rent_rule_requests JOIN claims_rents
+              USING (server_id, module, world, claim_id, chunk_x, chunk_z, renter_id)
+            WHERE server_id = ? AND asked_at >= started_at ORDER BY asked_at, rule_id""")) {
+            query.setInt(1, this.serverId);
+            try (ResultSet row = query.executeQuery()) {
+                while (row.next()) {
+                    RentKey key = new RentKey(new ClaimKey(row.getString(1), row.getString(2), row.getString(3)),
+                        row.getInt(4), row.getInt(5));
+                    String answeredBy = row.getString(13);
+                    requests.computeIfAbsent(key, chunk -> new ArrayList<>()).add(new RuleRequest(
+                        UUID.fromString(row.getString(6)), UUID.fromString(row.getString(7)), readTime(row, 8),
+                        row.getString(9), row.getString(10), row.getString(11),
+                        RuleRequest.State.valueOf(row.getString(12)),
+                        answeredBy == null ? null : UUID.fromString(answeredBy),
+                        row.getObject(14) == null ? null : readTime(row, 14)));
+                }
+            }
+        }
+        return requests;
     }
 
     /** The database has times in UTC, whatever the time zone of the server is. */
@@ -485,8 +530,8 @@ public final class ClaimDatabase implements AutoCloseable {
         try (PreparedStatement save = this.connect().prepareStatement("""
             REPLACE INTO claims_rents (server_id, module, world, claim_id, chunk_x, chunk_z, purchase_price, rent_price,
               period_days, terms_changed_at, renter_id, started_at, next_payment_at, last_payment_at,
-              last_payment_amount, late, rules, proposed_rules)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")) {
+              last_payment_amount, late, rules)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")) {
             this.setKey(save, rent.key());
             save.setDouble(7, rent.terms().purchasePrice());
             save.setDouble(8, rent.terms().rentPrice());
@@ -494,7 +539,7 @@ public final class ClaimDatabase implements AutoCloseable {
             save.setObject(10, toTime(rent.termsChangedAt()));
 
             RentContract contract = rent.contract();
-            for (int column = 11; column <= 18; column++) save.setObject(column, null);
+            for (int column = 11; column <= 17; column++) save.setObject(column, null);
             save.setBoolean(16, contract != null && contract.late());
             if (contract != null) {
                 save.setString(11, contract.renter().toString());
@@ -505,9 +550,6 @@ public final class ClaimDatabase implements AutoCloseable {
                     save.setDouble(15, contract.lastPaymentAmount());
                 }
                 save.setString(17, ClaimRecordMapper.rulesToJson(contract.rules()));
-                if (contract.proposedRules() != null) {
-                    save.setString(18, ClaimRecordMapper.rulesToJson(contract.proposedRules()));
-                }
             }
             save.executeUpdate();
         }
@@ -533,6 +575,27 @@ public final class ClaimDatabase implements AutoCloseable {
             save.setString(10, payment.kind().name());
             save.setDouble(11, payment.amount());
             save.setObject(12, toTime(payment.paidAt()));
+            save.executeUpdate();
+        }
+    }
+
+    public synchronized void saveRequest(SavedRequest saved) throws SQLException {
+        RuleRequest request = saved.request();
+        try (PreparedStatement save = this.connect().prepareStatement("""
+            REPLACE INTO claims_rent_rule_requests (server_id, module, world, claim_id, chunk_x, chunk_z, request_id,
+              renter_id, rule_id, old_value, new_value, asked_by, asked_at, state, answered_by, answered_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")) {
+            this.setKey(save, saved.key());
+            save.setString(7, request.id().toString());
+            save.setString(8, saved.renter().toString());
+            save.setString(9, request.rule());
+            save.setString(10, request.oldValue());
+            save.setString(11, request.newValue());
+            save.setString(12, request.askedBy().toString());
+            save.setObject(13, toTime(request.askedAt()));
+            save.setString(14, request.state().name());
+            save.setString(15, request.answeredBy() == null ? null : request.answeredBy().toString());
+            save.setObject(16, request.answeredAt() == null ? null : toTime(request.answeredAt()));
             save.executeUpdate();
         }
     }

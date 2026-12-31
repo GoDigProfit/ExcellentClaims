@@ -28,6 +28,7 @@ import su.nightexpress.excellentclaims.api.rule.ClaimRule;
 import su.nightexpress.excellentclaims.gdp.rent.ChunkRent;
 import su.nightexpress.excellentclaims.gdp.rent.RentKey;
 import su.nightexpress.excellentclaims.gdp.rent.RentPayment;
+import su.nightexpress.excellentclaims.gdp.rent.SavedRequest;
 import su.nightexpress.nightcore.config.FileConfig;
 import su.nightexpress.nightcore.util.FileUtil;
 
@@ -51,6 +52,7 @@ public final class ClaimStorage implements LifecycleComponent {
     /** The same for rented chunks. Empty when a chunk is not for rent any more. */
     private final Map<RentKey, Optional<ChunkRent>>    pendingRents = new LinkedHashMap<>();
     private final Map<UUID, RentPayment>               pendingPayments = new LinkedHashMap<>();
+    private final Map<UUID, SavedRequest>              pendingRequests = new LinkedHashMap<>();
     /** The changes whose failure is already in the log. */
     private final Set<Object>                          reported = new HashSet<>();
     /** Copies of config files that are not in the database yet, by what they contain. */
@@ -94,9 +96,11 @@ public final class ClaimStorage implements LifecycleComponent {
                 this.logger.severe("The database is not reachable. The last changes of these claims are lost: "
                     + this.pending.keySet());
             }
-            if (!this.pendingRents.isEmpty() || !this.pendingPayments.isEmpty()) {
+            if (!this.pendingRents.isEmpty() || !this.pendingPayments.isEmpty()
+                || !this.pendingRequests.isEmpty()) {
                 this.logger.severe("The database is not reachable. The last changes of these rents are lost: "
-                    + this.pendingRents.keySet() + " " + this.pendingPayments.values());
+                    + this.pendingRents.keySet() + " " + this.pendingPayments.values() + " "
+                    + this.pendingRequests.values());
             }
         }
         this.database.close();
@@ -144,6 +148,13 @@ public final class ClaimStorage implements LifecycleComponent {
         this.flushSoon();
     }
 
+    public void saveRequest(SavedRequest request) {
+        synchronized (this.pending) {
+            this.pendingRequests.put(request.request().id(), request);
+        }
+        this.flushSoon();
+    }
+
     public void saveRanks(Collection<Rank> ranks) {
         List<RankRecord> records = ranks.stream().map(RankRecord::of).toList();
         this.copy("the member ranks", () -> this.database.saveRanks(records));
@@ -179,6 +190,7 @@ public final class ClaimStorage implements LifecycleComponent {
             });
         if (reachable) {
             this.flush(this.pendingPayments, (id, payment) -> payment, (id, payment) -> this.database.savePayment(payment));
+            this.flush(this.pendingRequests, (id, request) -> request, (id, request) -> this.database.saveRequest(request));
         }
     }
 

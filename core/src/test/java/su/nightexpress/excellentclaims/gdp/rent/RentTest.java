@@ -2,7 +2,6 @@ package su.nightexpress.excellentclaims.gdp.rent;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
@@ -14,6 +13,7 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 
 import su.nightexpress.excellentclaims.gdp.ClaimKey;
+import su.nightexpress.excellentclaims.gdp.rent.RuleRequest.State;
 
 class RentTest {
 
@@ -114,12 +114,57 @@ class RentTest {
         }
     }
 
-    @Test
-    void newRulesDoNotChangeThePayments() {
-        RentContract changed = contract().unpaid().withRules(Map.of("a", "true"), null);
+    private static final UUID OWNER = new UUID(0, 2);
 
-        assertTrue(changed.late());
-        assertNull(changed.proposedRules());
-        assertEquals(Map.of("a", "true"), changed.rules());
+    @Test
+    void theRenterAnswersEachRuleOnItsOwn() {
+        Map<String, String> land = Map.of("a", "true", "b", "true");
+        RentContract asked = contract().unpaid().ask(OWNER, START, List.of("a", "b"), land);
+        assertEquals(2, asked.waitingRequests().size());
+        assertEquals(Map.of(), asked.rules());
+
+        RentContract accepted = asked.answer(RENTER, START + 1, asked.requests().subList(0, 1), State.ACCEPTED);
+        assertEquals(Map.of("a", "true"), accepted.rules());
+        assertTrue(accepted.late());
+        assertEquals(RENTER, accepted.requests().getFirst().answeredBy());
+        assertEquals(List.of("b"), accepted.waitingRequests().stream().map(RuleRequest::rule).toList());
+
+        RentContract refused = accepted.answer(RENTER, START + 2, accepted.waitingRequests(), State.REFUSED);
+        assertEquals(Map.of("a", "true"), refused.rules());
+        assertEquals(List.of(State.ACCEPTED, State.REFUSED), refused.requests().stream().map(RuleRequest::state).toList());
+    }
+
+    @Test
+    void acceptingTheDefaultValueRemovesTheRule() {
+        RentContract contract = RentContract.start(RENTER, START, RentPeriod.DAY, Map.of("a", "true"));
+        RentContract asked = contract.ask(OWNER, START, contract.rulesToAsk(Map.of()), Map.of());
+
+        assertEquals("true", asked.requests().getFirst().oldValue());
+        assertEquals(Map.of(), asked.answer(RENTER, START, asked.requests(), State.ACCEPTED).rules());
+    }
+
+    @Test
+    void theOwnerOnlyAsksForWhatIsNew() {
+        Map<String, String> land = Map.of("a", "true");
+        RentContract asked = contract().ask(OWNER, START, contract().rulesToAsk(land), land);
+        assertEquals(List.of(), asked.rulesToAsk(land));
+
+        RentContract refused = asked.answer(RENTER, START, asked.requests(), State.REFUSED);
+        assertEquals(List.of(), refused.rulesToAsk(land));
+        assertTrue(refused.canAskAgain(refused.requests().getFirst(), land));
+        assertFalse(refused.canAskAgain(refused.requests().getFirst(), Map.of("a", "1")));
+
+        RentContract takenBack = asked.answer(OWNER, START, asked.requests(), State.TAKEN_BACK);
+        assertEquals(List.of("a"), takenBack.rulesToAsk(land));
+    }
+
+    @Test
+    void aNewerRequestReplacesTheOneThatWaits() {
+        RentContract asked = contract().ask(OWNER, START, List.of("a"), Map.of("a", "1"));
+        assertEquals(List.of("a"), asked.rulesToAsk(Map.of("a", "2")));
+
+        RentContract again = asked.ask(OWNER, START + 1, List.of("a"), Map.of("a", "2"));
+        assertEquals(List.of(State.TAKEN_BACK, State.WAITING), again.requests().stream().map(RuleRequest::state).toList());
+        assertEquals("2", again.waitingRequests().getFirst().newValue());
     }
 }

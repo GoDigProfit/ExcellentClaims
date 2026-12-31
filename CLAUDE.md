@@ -34,7 +34,7 @@ With a newer JDK only, pass an init script (`-I`) that sets the toolchain to tha
 - `ClaimStorage`: keeps changes in memory until its own thread has saved them, and copies old claim files to the database once
 - `ClaimDatabase`: the tables. The only class with SQL
 - `ClaimRecord`: everything saved about a claim. `ClaimRecordMapper`: translates between it and the content of a claim file, which the plugin's own codecs read and write (`MemoryConfig`)
-- `ChangeLimiter`: how many changes a player can make in a period. `RuleChangeGuard` (in `module-rules`, package `gdp.rules`) uses it for the rules menu
+- `ChangeLimiter`: how many changes a player can make in a period. `RuleChangeGuard` uses it for the rules menu, and for owners who ask a renter for rules
 - `RulesAPIProvider` saves a changed rule at once when the database is on
 - `AbstractDataService.saveLand` saves new claims and changed chunks at once when the database is on
 - `ClaimAutoSaveController` saves the other changes every second when the database is on
@@ -45,6 +45,7 @@ With a newer JDK only, pass an init script (`-I`) that sets the toolchain to tha
 - In `core`: what a rent is, without Minecraft (`ChunkRent`, `RentContract`, `RentTerms`), with tests. `RentRegistry` has all rents in memory and saves each change
 - `RentedClaimRegistry`: what the rules see. In a rented chunk they get a `RentedChunkClaim`, owned by the renter and with the rules of the contract. Everything else, such as menus, still gets the land, so the renter can not change rules
 - `RuleSnapshot`: the rules of a contract. They are a copy, so changes of the land do not reach the chunk before the renter accepts them
+- `RuleRequest`: one rule that the owner asked to change, with its answer. `RentContract` has all of them since the start of the contract, and decides which ones the owner can ask for. `RequestsMenu` shows them
 - In `module-lands`: `RentService` has everything that players can do and the payments, `RentMoney` moves the money, `RentController` runs the payments and blocks the removal of rented chunks. `ui` has the menus and windows, `command` has `/land rent` and `/land rentmanager`
 
 ## Rules

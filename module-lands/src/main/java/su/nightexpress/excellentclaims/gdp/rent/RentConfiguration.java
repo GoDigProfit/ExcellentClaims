@@ -43,7 +43,7 @@ public final class RentConfiguration {
 
         RentMoney money = new RentMoney(plugin, settings, logger);
         RentService service = new RentService(rents, settings, lands, container.get(ClaimPermissionAPI.class), money,
-            messages);
+            container.get(RulesAPI.class), messages);
 
         Path menuDir = plugin.dataPath().resolve(ClaimsConstants.DIR_MENU);
         RentUI ui = new RentUI(plugin, logger, menuDir, container.get(UserDataManager.class), lands, rents, service,

@@ -9,7 +9,7 @@ import su.nightexpress.excellentclaims.api.MessageDispatcher;
 import su.nightexpress.excellentclaims.api.claim.ClaimPermissionAPI;
 import su.nightexpress.excellentclaims.api.core.DependencyContainer;
 import su.nightexpress.excellentclaims.gdp.GdpSettings;
-import su.nightexpress.excellentclaims.gdp.rules.RuleChangeGuard;
+import su.nightexpress.excellentclaims.gdp.RuleChangeGuard;
 import su.nightexpress.excellentclaims.rules.RuleRegistry;
 import su.nightexpress.excellentclaims.rules.RulesModule;
 import su.nightexpress.excellentclaims.rules.editor.EditorRegistry;

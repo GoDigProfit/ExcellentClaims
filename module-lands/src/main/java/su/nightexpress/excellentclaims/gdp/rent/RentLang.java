@@ -29,6 +29,8 @@ public final class RentLang implements LangContainer {
     public static final String MONEY          = "%money%";
     public static final String RULES          = "%rules%";
     public static final String OWNER          = "%owner%";
+    public static final String OLD_VALUE      = "%old_value%";
+    public static final String NEW_VALUE      = "%new_value%";
 
     private static final String PLACE  = YELLOW.wrap(CHUNK) + " of " + YELLOW.wrap(LandsPlaceholders.LAND_NAME);
     private static final String AMOUNT = YELLOW.wrap(CommonPlaceholders.GENERIC_AMOUNT);
@@ -57,15 +59,15 @@ public final class RentLang implements LangContainer {
 
     public static final MessageLocale TERMS_SAVED      = good("TermsSaved", "The terms for chunk " + PLACE + " are saved.");
     public static final MessageLocale OFFER_STOPPED    = good("OfferStopped", "Chunk " + PLACE + " is not for rent any more.");
-    public static final MessageLocale RULES_PROPOSED   = good("RulesProposed",
-        "The renter can now accept or refuse the rules of your land.");
+    public static final MessageLocale RULES_ASKED      = good("RulesAsked",
+        "The renter can now accept or refuse: " + YELLOW.wrap(RULES));
     public static final MessageLocale RULES_TAKEN_BACK = good("RulesTakenBack",
-        "The rules of the chunk stay as they are.");
+        "You do not ask for this any more: " + YELLOW.wrap(RULES));
     public static final MessageLocale RENTED           = good("Rented",
         "You rent chunk " + PLACE + ". See it with " + YELLOW.wrap("/land rent") + ".");
     public static final MessageLocale LEFT             = good("Left", "You do not rent chunk " + PLACE + " any more.");
-    public static final MessageLocale RULES_ACCEPTED   = good("RulesAccepted", "The new rules apply now.");
-    public static final MessageLocale RULES_REFUSED    = good("RulesRefused", "The rules of the chunk stay as they are.");
+    public static final MessageLocale RULES_ACCEPTED   = good("RulesAccepted", "You accepted: " + YELLOW.wrap(RULES));
+    public static final MessageLocale RULES_REFUSED    = good("RulesRefused", "You refused: " + YELLOW.wrap(RULES));
 
     // What happened to a rent of the player
 
@@ -77,7 +79,7 @@ public final class RentLang implements LangContainer {
     public static final MessageLocale RENTER_NEW_TERMS = news("Renter.NewTerms",
         "The rent of chunk " + PLACE + " changed. The next one is " + AMOUNT + ".");
     public static final MessageLocale RENTER_NEW_RULES = news("Renter.NewRules",
-        "The owner wants other rules on chunk " + PLACE + ". Stand on it and use " + YELLOW.wrap("/land rent") +
+        "The owner asks you for other rules on chunk " + PLACE + ". Stand on it and use " + YELLOW.wrap("/land rent") +
             " to answer.");
 
     public static final MessageLocale OWNER_RENTED         = news("Owner.Rented", NAME + " rents chunk " + PLACE + " and paid " + AMOUNT + ".");
@@ -86,8 +88,8 @@ public final class RentLang implements LangContainer {
     public static final MessageLocale OWNER_LOST           = news("Owner.Lost",
         NAME + " lost chunk " + PLACE + ", because the rent was not paid. It is for rent again.");
     public static final MessageLocale OWNER_LEFT           = news("Owner.Left", NAME + " left chunk " + PLACE + ". It is for rent again.");
-    public static final MessageLocale OWNER_RULES_ACCEPTED = news("Owner.RulesAccepted", NAME + " accepted the new rules on chunk " + PLACE + ".");
-    public static final MessageLocale OWNER_RULES_REFUSED  = news("Owner.RulesRefused", NAME + " refused the new rules on chunk " + PLACE + ".");
+    public static final MessageLocale OWNER_RULES_ACCEPTED = news("Owner.RulesAccepted", NAME + " accepted on chunk " + PLACE + ": " + YELLOW.wrap(RULES));
+    public static final MessageLocale OWNER_RULES_REFUSED  = news("Owner.RulesRefused", NAME + " refused on chunk " + PLACE + ": " + YELLOW.wrap(RULES));
 
     // Words
 
@@ -133,15 +135,15 @@ public final class RentLang implements LangContainer {
 
     public static final IconLocale OWNER_RULES_SAME = icon("Owner.RulesSame").name("Rules", YELLOW)
         .appendInfo("The chunk keeps its rules when you", "change those of the land. The renter",
-            "must agree to other rules.").build();
+            "must agree to each other rule.").build();
 
     public static final IconLocale OWNER_RULES_DIFFERENT = icon("Owner.RulesDifferent").name("Rules", YELLOW)
         .appendInfo("Your land has other rules now:").rawLore(RULES).br()
-        .appendClick("Click to ask the renter to accept them").build();
+        .appendClick("Click to ask the renter for them").build();
 
-    public static final IconLocale OWNER_RULES_PROPOSED = icon("Owner.RulesProposed").name("Rules", YELLOW)
-        .appendInfo("The renter has not answered yet.").rawLore(RULES).br()
-        .appendClick("Click to take this back").build();
+    public static final IconLocale OWNER_HISTORY = icon("Owner.History").name("Asked rule changes", YELLOW)
+        .appendCurrent("Without an answer", CommonPlaceholders.GENERIC_AMOUNT).br()
+        .appendClick("Click to see all of them").build();
 
     public static final IconLocale OFFER_TERMS = icon("Offer.Terms").name("Rent this chunk", YELLOW)
         .appendCurrent("Land", LandsPlaceholders.LAND_NAME)
@@ -167,10 +169,14 @@ public final class RentLang implements LangContainer {
         .appendCurrent("Next rent", NEXT_PAYMENT).br()
         .appendInfo("It is taken from your money.").build();
 
-    public static final IconLocale RENTER_NEW_RULES_ICON = icon("Renter.NewRules").name("The owner wants other rules", GREEN)
+    public static final IconLocale RENTER_RULES = icon("Renter.Rules").name("Rules of the chunk", YELLOW)
         .rawLore(RULES).br()
-        .appendClick("Left click to accept")
-        .appendClick("Right click to refuse", RED).build();
+        .appendInfo("They stay the same while you rent it,", "unless you agree to others.").br()
+        .appendClick("Click to see what the owner asked").build();
+
+    public static final IconLocale RENTER_ASKED_RULES = icon("Renter.AskedRules").name("The owner wants other rules", GREEN)
+        .rawLore(RULES).br()
+        .appendClick("Click to accept or refuse each one").build();
 
     public static final IconLocale RENTER_LEAVE = icon("Renter.Leave").name("Leave this chunk", RED)
         .appendInfo("You pay no more rent, and lose the", "chunk with everything on it.",
@@ -183,6 +189,26 @@ public final class RentLang implements LangContainer {
         .appendCurrent("Renter", CommonPlaceholders.GENERIC_NAME)
         .appendCurrent("Rent", RENT_PRICE).br()
         .appendClick("Click to manage").build();
+
+    // The history of the rule changes. The first line of an icon is the name of the rule
+
+    public static final TextLocale REQUEST_CHANGE     = text("Request.Change", GRAY.wrap("Change: ") + OLD_VALUE + GRAY.wrap(" → ") + NEW_VALUE);
+    public static final TextLocale REQUEST_ASKED      = text("Request.Asked", GRAY.wrap("Asked by " + CommonPlaceholders.GENERIC_NAME + ", " + CommonPlaceholders.GENERIC_TIME));
+    public static final TextLocale REQUEST_WAITING    = text("Request.Waiting", YELLOW.wrap("No answer yet"));
+    public static final TextLocale REQUEST_ACCEPTED   = text("Request.Accepted", GREEN.wrap("Accepted by " + CommonPlaceholders.GENERIC_NAME + ", " + CommonPlaceholders.GENERIC_TIME));
+    public static final TextLocale REQUEST_REFUSED    = text("Request.Refused", RED.wrap("Refused by " + CommonPlaceholders.GENERIC_NAME + ", " + CommonPlaceholders.GENERIC_TIME));
+    public static final TextLocale REQUEST_TAKEN_BACK = text("Request.TakenBack", GRAY.wrap("Taken back by " + CommonPlaceholders.GENERIC_NAME + ", " + CommonPlaceholders.GENERIC_TIME));
+    public static final TextLocale CLICK_ACCEPT       = text("Request.ClickAccept", GREEN.wrap("→ Left click to accept"));
+    public static final TextLocale CLICK_REFUSE       = text("Request.ClickRefuse", RED.wrap("→ Right click to refuse"));
+    public static final TextLocale CLICK_TAKE_BACK    = text("Request.ClickTakeBack", YELLOW.wrap("→ Click to take this back"));
+    public static final TextLocale CLICK_ASK_AGAIN    = text("Request.ClickAskAgain", YELLOW.wrap("→ Click to ask again"));
+
+    public static final IconLocale REQUESTS_NONE = icon("Requests.None").name("No rule changes were asked", GRAY).build();
+
+    public static final IconLocale REQUESTS_ALL = icon("Requests.All").name("Answer all", GREEN)
+        .appendCurrent("Without an answer", CommonPlaceholders.GENERIC_AMOUNT).br()
+        .appendClick("Left click to accept all")
+        .appendClick("Right click to refuse all", RED).build();
 
     // Windows
 

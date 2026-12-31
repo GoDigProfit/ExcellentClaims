@@ -3,7 +3,7 @@ package su.nightexpress.excellentclaims.rules.ui;
 import org.jspecify.annotations.NullMarked;
 
 import su.nightexpress.excellentclaims.api.rule.RuleUIEditor;
-import su.nightexpress.excellentclaims.gdp.rules.RuleChangeGuard;
+import su.nightexpress.excellentclaims.gdp.RuleChangeGuard;
 import su.nightexpress.excellentclaims.rules.editor.EditorRegistry;
 import su.nightexpress.excellentclaims.rules.editor.impl.BooleanEditor;
 import su.nightexpress.excellentclaims.rules.filter.FilteredSet;

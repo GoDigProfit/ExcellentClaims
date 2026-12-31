@@ -8,7 +8,7 @@ import su.nightexpress.excellentclaims.api.claim.ClaimRules;
 import su.nightexpress.excellentclaims.api.rule.ClaimRule;
 import su.nightexpress.excellentclaims.api.rule.EditorContext;
 import su.nightexpress.excellentclaims.api.rule.RuleUIEditor;
-import su.nightexpress.excellentclaims.gdp.rules.RuleChangeGuard;
+import su.nightexpress.excellentclaims.gdp.RuleChangeGuard;
 
 @NullMarked
 public class BooleanEditor implements RuleUIEditor<Boolean> {

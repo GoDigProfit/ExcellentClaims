@@ -1,13 +1,9 @@
-package su.nightexpress.excellentclaims.gdp.rules;
+package su.nightexpress.excellentclaims.gdp;
 
 import org.bukkit.entity.Player;
 import org.jspecify.annotations.NullMarked;
 
 import su.nightexpress.excellentclaims.api.MessageDispatcher;
-import su.nightexpress.excellentclaims.gdp.ChangeLimiter;
-import su.nightexpress.excellentclaims.gdp.GdpLang;
-import su.nightexpress.excellentclaims.gdp.GdpSettings;
-import su.nightexpress.excellentclaims.gdp.RuleChangeLimit;
 import su.nightexpress.nightcore.util.placeholder.CommonPlaceholders;
 
 /** Stops players who change rules too fast in the menu, because each change is saved in the database at once. */

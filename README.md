@@ -53,6 +53,7 @@ A rule that is changed in the menu is saved at once, and so are new claims and c
 | `claims_ranks`, `claims_rank_permissions` | A copy of `config/ranks/ranks.yml`. A rank also has the permissions of all ranks with a lower priority |
 | `claims_rents` | Chunks that are for rent (without `renter_id`) or rented, with their prices, payments and rules |
 | `claims_rent_payments` | Every payment of a renter to an owner. It stays when the land is removed |
+| `claims_rent_rule_requests` | Every rule change that an owner asked a renter for: the old and new value (`NULL` is the default one), who asked and when, and the answer. `state` is `WAITING`, `ACCEPTED`, `REFUSED`, `TAKEN_BACK`, or `ENDED` when the player stopped renting before an answer. It stays when the land is removed |
 
 `module` is `lands`, `regions` or `wilderness`. The plugin only reads claims when a world loads, so do not change these tables while the server runs: the plugin does not see it and can write over it. Change ranks in `ranks.yml` and rule names in the files in `rules`, not in the database. `/claimsreload` copies them again.
 
@@ -69,7 +70,9 @@ Like the other commands, only operators have these permissions until you give th
 
 - The renter pays a purchase price once, and then the rent after every day, week or month (30 days). The money goes to the owner, also when a player is offline.
 - Only the renter can build in the chunk. The owner and the members of the land are strangers there.
-- The chunk keeps the rules it had when it was rented. The owner can ask for the current rules of the land, and the renter accepts or refuses them. The renter can not change rules.
+- The chunk keeps the rules it had when it was rented. The renter can not change them.
+- When the land gets other rules, the owner can ask the renter for them in `/land rent`. The renter accepts or refuses each rule on its own, also later: a message comes at each join until all have an answer.
+- `/land rent` also has the history of these rule changes, with who asked, when, and the answer. There, the owner can take back a change that waits, or ask again for one that was refused. The menu only shows the time of the current renter.
 - The owner can not send the renter away, unclaim the chunk or remove the land. The renter can leave at any time. An admin in admin mode can remove everything.
 - A renter who can not pay has some days left, and then loses the chunk. It is for rent again.
 - While the server is off, at most one rent becomes due.

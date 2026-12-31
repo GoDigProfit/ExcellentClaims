@@ -17,7 +17,7 @@ import su.nightexpress.excellentclaims.api.claim.ClaimRules;
 import su.nightexpress.excellentclaims.api.rule.ClaimRule;
 import su.nightexpress.excellentclaims.api.rule.filter.ElementDisplay;
 import su.nightexpress.excellentclaims.api.rule.filter.StringAdapter;
-import su.nightexpress.excellentclaims.gdp.rules.RuleChangeGuard;
+import su.nightexpress.excellentclaims.gdp.RuleChangeGuard;
 import su.nightexpress.excellentclaims.rules.behavior.FilterBehavior;
 import su.nightexpress.excellentclaims.rules.filter.FilterMode;
 import su.nightexpress.excellentclaims.rules.filter.FilteredSet;

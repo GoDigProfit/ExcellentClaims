@@ -37,7 +37,7 @@ import su.nightexpress.excellentclaims.api.claim.Claim;
 import su.nightexpress.excellentclaims.api.claim.ClaimRules;
 import su.nightexpress.excellentclaims.api.rule.ClaimRule;
 import su.nightexpress.excellentclaims.api.rule.RuleCategory;
-import su.nightexpress.excellentclaims.gdp.rules.RuleChangeGuard;
+import su.nightexpress.excellentclaims.gdp.RuleChangeGuard;
 import su.nightexpress.excellentclaims.core.Lang;
 import su.nightexpress.excellentclaims.rules.RuleRegistry;
 import su.nightexpress.excellentclaims.rules.RulesPlaceholders;

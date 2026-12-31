@@ -19,6 +19,7 @@ import su.nightexpress.excellentclaims.api.core.MenuLoader;
 import su.nightexpress.excellentclaims.api.rule.RulesAPI;
 import su.nightexpress.excellentclaims.api.service.ActionResult;
 import su.nightexpress.excellentclaims.gdp.GdpSettings;
+import su.nightexpress.excellentclaims.gdp.RuleChangeGuard;
 import su.nightexpress.excellentclaims.gdp.rent.ChunkRent;
 import su.nightexpress.excellentclaims.gdp.rent.RentContract;
 import su.nightexpress.excellentclaims.gdp.rent.RentLang;
@@ -45,6 +46,7 @@ public final class RentUI implements LifecycleComponent {
     private final MessageDispatcher messages;
 
     private final RentMenu        menu;
+    private final RequestsMenu    requests;
     private final RentManagerMenu manager;
     private final RentDialogs     dialogs;
 
@@ -67,7 +69,10 @@ public final class RentUI implements LifecycleComponent {
         this.money = money;
         this.messages = messages;
 
-        this.menu = new RentMenu(plugin, this, service, money, new RuleTexts(rules));
+        RuleTexts ruleTexts = new RuleTexts(rules);
+        RuleChangeGuard guard = new RuleChangeGuard(settings, messages);
+        this.menu = new RentMenu(plugin, this, service, money, ruleTexts, guard);
+        this.requests = new RequestsMenu(plugin, this, service, ruleTexts, guard);
         this.manager = new RentManagerMenu(plugin, this, lands, rents, money);
         this.dialogs = new RentDialogs(this, service, money, settings);
     }
@@ -75,6 +80,7 @@ public final class RentUI implements LifecycleComponent {
     @Override
     public void start() {
         MenuLoader.load(this.menuDir, "gdp_rent.yml", this.menu);
+        MenuLoader.load(this.menuDir, "gdp_rent_rules.yml", this.requests);
         MenuLoader.load(this.menuDir, "gdp_rent_manager.yml", this.manager);
     }
 
@@ -98,6 +104,10 @@ public final class RentUI implements LifecycleComponent {
 
     /** Opens the menu that fits the player, or says that the chunk is not rentable. */
     public void open(Player player, RentPlace place, boolean fromManager) {
+        this.open(player, place, fromManager, false);
+    }
+
+    void open(Player player, RentPlace place, boolean fromManager, boolean history) {
         ChunkRent rent = this.service.get(place);
         RentContract contract = rent == null ? null : rent.contract();
 
@@ -114,7 +124,7 @@ public final class RentUI implements LifecycleComponent {
             : contract == null ? null : contract.renter();
         Map<String, String> rules = RuleSnapshot.of(place.land().getRules());
         if (other == null) {
-            this.menu.show(player, new RentView(role, place, rent, rules, null, 0, fromManager));
+            this.show(player, new RentView(role, place, rent, rules, null, 0, fromManager, history));
             return;
         }
 
@@ -124,14 +134,22 @@ public final class RentUI implements LifecycleComponent {
             : CompletableFuture.completedFuture(0D);
 
         user.thenCombine(balance, (data, amount) ->
-            new RentView(role, place, rent, rules, data.orElse(null), amount, fromManager))
+            new RentView(role, place, rent, rules, data.orElse(null), amount, fromManager, history))
             .thenAccept(view -> this.plugin.runTask(() -> {
-                if (player.isOnline()) this.menu.show(player, view);
+                if (player.isOnline()) this.show(player, view);
             }))
             .exceptionally(exception -> {
                 this.logger.log(Level.WARNING, "Could not open the menu of a rent.", exception);
                 return null;
             });
+    }
+
+    private void show(Player player, RentView view) {
+        // Only the owner and the renter of a rented chunk have a history.
+        if (view.history() && view.role() != Role.VISITOR && view.rent() != null && view.rent().isRented()) {
+            this.requests.show(player, view);
+        }
+        else this.menu.show(player, view);
     }
 
     /** After a click or a window: tells the result, and shows the menu again. */
@@ -140,6 +158,6 @@ public final class RentUI implements LifecycleComponent {
             result.handleFeedback((message, placeholders) -> this.messages.send(message, player, placeholders));
         }
         // Someone who left has nothing to see any more, unless the chunk can be rented.
-        this.open(player, view.place(), view.fromManager());
+        this.open(player, view.place(), view.fromManager(), view.history());
     }
 }
