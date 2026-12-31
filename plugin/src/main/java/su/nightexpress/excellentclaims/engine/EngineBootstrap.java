@@ -18,6 +18,7 @@ import su.nightexpress.excellentclaims.engine.controller.WorldLifecycleControlle
 import su.nightexpress.excellentclaims.engine.module.EngineModuleConfiguration;
 import su.nightexpress.excellentclaims.engine.placeholders.EnginePlaceholderConfiguration;
 import su.nightexpress.excellentclaims.engine.settings.EngineSettings;
+import su.nightexpress.excellentclaims.gdp.ClaimStorage;
 
 @NullMarked
 public final class EngineBootstrap {
@@ -48,7 +49,8 @@ public final class EngineBootstrap {
         }
 
         engine.addComponent(new ReloadCommand(plugin));
-        engine.addComponent(new ClaimAutoSaveController(plugin, modules, settings));
+        engine.addComponent(new ClaimAutoSaveController(plugin, modules, settings,
+            container.getOrNull(ClaimStorage.class) != null));
         engine.addComponent(new ClaimGreetingsController(plugin, claims));
         engine.addComponent(new WorldLifecycleController(plugin, modules));
 
