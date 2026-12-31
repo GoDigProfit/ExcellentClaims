@@ -18,6 +18,7 @@ public class RulesSettings implements ConfigurableSettings, Prefixed {
     private Set<String> defaultCommandBlacklist = Set.of();
     private int         maxRuleChanges;
     private int         ruleChangesSeconds;
+    private int         ruleChangesMessageSeconds;
 
     @Override
     public void loadFrom(FileConfig config) {
@@ -28,6 +29,7 @@ public class RulesSettings implements ConfigurableSettings, Prefixed {
         this.defaultCommandBlacklist = config.getOrSet(RulesSettingsSchema.RULES_COMMAND_USE_DEFAULT_BLACKLIST);
         this.maxRuleChanges = config.getOrSet(RulesSettingsSchema.RULE_CHANGES_MAX);
         this.ruleChangesSeconds = config.getOrSet(RulesSettingsSchema.RULE_CHANGES_SECONDS);
+        this.ruleChangesMessageSeconds = config.getOrSet(RulesSettingsSchema.RULE_CHANGES_MESSAGE_SECONDS);
     }
 
     @Override
@@ -53,5 +55,9 @@ public class RulesSettings implements ConfigurableSettings, Prefixed {
 
     public int getRuleChangesSeconds() {
         return this.ruleChangesSeconds;
+    }
+
+    public int getRuleChangesMessageSeconds() {
+        return this.ruleChangesMessageSeconds;
     }
 }

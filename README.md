@@ -39,7 +39,7 @@ This fork can save its data in a MariaDB or MySQL database instead of files. The
 
 If the database is not reachable when the server starts, the plugin does not start and claims are not protected. If it goes away later, changes wait in memory and are saved when it is back. They are lost if the server stops before that.
 
-A rule that is changed in the menu is saved at once. Other changes are saved every 30 seconds (`Claim.Auto-Save.Interval`). `Rules.Change-Limit` in `config/rules/settings.yml` limits how many rules a player can change in the menu: 10 in 10 seconds at first.
+A rule that is changed in the menu is saved at once. Other changes are saved every 30 seconds (`Claim.Auto-Save.Interval`). `Rules.Change-Limit` in `config/rules/settings.yml` limits how many rules a player can change in the menu: 10 in 10 seconds at first. While a player keeps clicking too fast, a chat message comes at most every second (`Message-Seconds`).
 
 | Table | What it has |
 | --- | --- |

@@ -22,12 +22,13 @@ public final class RuleChangeGuard {
         this.messages = messages;
     }
 
-    /** Call it right before a change. When it is refused, the player is told why, once. */
+    /** Call it right before a change. When it is refused, the player is told why. */
     public boolean allows(Player player) {
         ChangeLimiter.Answer answer = this.limiter.ask(player.getUniqueId(), System.nanoTime() / 1_000_000,
-            this.settings.getMaxRuleChanges(), this.settings.getRuleChangesSeconds() * 1000L);
+            this.settings.getMaxRuleChanges(), this.settings.getRuleChangesSeconds() * 1000L,
+            this.settings.getRuleChangesMessageSeconds() * 1000L);
 
-        if (answer.first()) {
+        if (answer.tell()) {
             long seconds = Math.ceilDiv(answer.waitMillis(), 1000L);
             this.messages.send(RulesLang.RULE_CHANGES_TOO_FAST, player,
                 builder -> builder.with(CommonPlaceholders.GENERIC_TIME, () -> String.valueOf(seconds)));

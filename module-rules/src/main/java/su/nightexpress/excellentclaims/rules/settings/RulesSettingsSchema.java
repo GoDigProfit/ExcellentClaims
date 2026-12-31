@@ -58,6 +58,14 @@ public final class RulesSettingsSchema {
         "The time of the limit above, in seconds."
     );
 
+    public static final ConfigProperty<Integer> RULE_CHANGES_MESSAGE_SECONDS = ConfigProperty.of(
+        ConfigCodecs.INT,
+        "Rules.Change-Limit.Message-Seconds",
+        1,
+        "How often the chat message can come while a player keeps clicking too fast, in seconds.",
+        "Set to 0 to send it for every refused click."
+    );
+
     private RulesSettingsSchema() {
     }
 }
