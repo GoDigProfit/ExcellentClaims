@@ -31,6 +31,7 @@ public class RegionDataService extends AbstractDataService<RegionClaim> {
 
         this.markDirty(claim);
         this.repository.register(claim);
+        this.saveLand(claim);
 
         return claim;
     }

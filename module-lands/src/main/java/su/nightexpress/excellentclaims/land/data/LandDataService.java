@@ -37,6 +37,7 @@ public class LandDataService extends AbstractDataService<LandClaim> {
 
         this.markDirty(claim);
         this.repository.register(claim);
+        this.saveLand(claim);
 
         return claim;
     }

@@ -51,6 +51,10 @@ public abstract class AbstractClaimIOService<T extends Claim, B extends Abstract
         this.storage = storage;
     }
 
+    public boolean hasDatabase() {
+        return this.storage != null;
+    }
+
     private ClaimKey getClaimKey(String id, AdaptedKey worldKey) {
         return new ClaimKey(this.domain.value(), worldKey.asString(), id);
     }

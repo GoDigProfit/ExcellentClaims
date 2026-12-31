@@ -65,6 +65,13 @@ public abstract class AbstractDataService<T extends Claim> implements DataServic
         this.repository.register(claim); // Reindex claim with updated chunk positions
 
         this.markDirty(claim);
+        this.saveLand(claim);
+    }
+
+    /** Saves a claim whose land changed at once in the database. This is rare, unlike other changes. */
+    protected void saveLand(T claim) {
+        // It stays in pendingSaves, because the caller can still change it, for example its name after a split.
+        if (this.ioService.hasDatabase()) this.ioService.writeClaim(claim);
     }
 
     @Override
