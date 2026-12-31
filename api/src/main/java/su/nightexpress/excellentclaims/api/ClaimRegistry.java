@@ -33,6 +33,11 @@ public class ClaimRegistry {
         this.repositories = new ArrayList<>();
     }
 
+    /** Another view of the same claims, for a subclass that changes how they are looked up. */
+    protected ClaimRegistry(ClaimRegistry source) {
+        this.repositories = source.repositories;
+    }
+
     public void registerRepository(ClaimRepository<? extends Claim> repository) {
         this.repositories.add(repository);
     }

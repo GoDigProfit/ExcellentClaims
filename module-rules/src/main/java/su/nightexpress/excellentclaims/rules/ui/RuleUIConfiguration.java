@@ -8,11 +8,11 @@ import su.nightexpress.excellentclaims.api.ClaimsConstants;
 import su.nightexpress.excellentclaims.api.MessageDispatcher;
 import su.nightexpress.excellentclaims.api.claim.ClaimPermissionAPI;
 import su.nightexpress.excellentclaims.api.core.DependencyContainer;
+import su.nightexpress.excellentclaims.gdp.GdpSettings;
 import su.nightexpress.excellentclaims.gdp.rules.RuleChangeGuard;
 import su.nightexpress.excellentclaims.rules.RuleRegistry;
 import su.nightexpress.excellentclaims.rules.RulesModule;
 import su.nightexpress.excellentclaims.rules.editor.EditorRegistry;
-import su.nightexpress.excellentclaims.rules.settings.RulesSettings;
 import su.nightexpress.excellentclaims.rules.ui.menu.RuleListMenu;
 import su.nightexpress.excellentclaims.rules.ui.menu.RuleMenuLoader;
 import su.nightexpress.excellentclaims.rules.ui.menu.RuleMenus;
@@ -35,7 +35,7 @@ public final class RuleUIConfiguration {
 
         Path menuDir = plugin.dataPath().resolve(ClaimsConstants.DIR_MENU);
 
-        RuleChangeGuard guard = new RuleChangeGuard(container.get(RulesSettings.class),
+        RuleChangeGuard guard = new RuleChangeGuard(container.get(GdpSettings.class),
             container.get(MessageDispatcher.class));
         EditorRegistry editors = RuleUIRegistrar.createAndPopulateEditors(dialogs, guard);
 

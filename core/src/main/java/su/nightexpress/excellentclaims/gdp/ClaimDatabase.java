@@ -7,6 +7,10 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.sql.Types;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -21,6 +25,12 @@ import org.jspecify.annotations.Nullable;
 import su.nightexpress.excellentclaims.gdp.ClaimRecord.Box;
 import su.nightexpress.excellentclaims.gdp.ClaimRecord.ChunkPosition;
 import su.nightexpress.excellentclaims.gdp.ClaimRecord.Position;
+import su.nightexpress.excellentclaims.gdp.rent.ChunkRent;
+import su.nightexpress.excellentclaims.gdp.rent.RentContract;
+import su.nightexpress.excellentclaims.gdp.rent.RentKey;
+import su.nightexpress.excellentclaims.gdp.rent.RentPayment;
+import su.nightexpress.excellentclaims.gdp.rent.RentPeriod;
+import su.nightexpress.excellentclaims.gdp.rent.RentTerms;
 
 /**
  * The tables of this plugin. Several Minecraft servers can share them: this only reads and writes the rows of one
@@ -107,6 +117,38 @@ public final class ClaimDatabase implements AutoCloseable {
               description JSON NOT NULL,
               icon JSON NOT NULL,
               PRIMARY KEY (server_id, rule_id)
+            """ + OPTIONS,
+        // Not linked to claims_chunks: those rows are made again each time a claim is saved.
+        "CREATE TABLE IF NOT EXISTS claims_rents (" + CLAIM_KEY + """
+              chunk_x INT NOT NULL,
+              chunk_z INT NOT NULL,
+              purchase_price DOUBLE NOT NULL,
+              rent_price DOUBLE NOT NULL,
+              period_days INT NOT NULL,
+              terms_changed_at DATETIME(3) NOT NULL,
+              renter_id CHAR(36) NULL,
+              started_at DATETIME(3) NULL,
+              next_payment_at DATETIME(3) NULL,
+              last_payment_at DATETIME(3) NULL,
+              last_payment_amount DOUBLE NULL,
+              late BOOLEAN NOT NULL,
+              rules JSON NULL,
+              proposed_rules JSON NULL,
+              PRIMARY KEY (server_id, module, world, claim_id, chunk_x, chunk_z),
+              KEY claims_rents_renter (renter_id),
+            """ + CLAIM_REFERENCE + OPTIONS,
+        // Not linked to a claim, so that the history stays when the land is removed.
+        "CREATE TABLE IF NOT EXISTS claims_rent_payments (payment_id CHAR(36) NOT NULL," + CLAIM_KEY + """
+              chunk_x INT NOT NULL,
+              chunk_z INT NOT NULL,
+              renter_id CHAR(36) NOT NULL,
+              owner_id CHAR(36) NOT NULL,
+              kind VARCHAR(16) NOT NULL,
+              amount DOUBLE NOT NULL,
+              paid_at DATETIME(3) NOT NULL,
+              PRIMARY KEY (payment_id),
+              KEY claims_rent_payments_renter (renter_id, paid_at),
+              KEY claims_rent_payments_owner (owner_id, paid_at)
             """ + OPTIONS,
     };
 
@@ -397,6 +439,108 @@ public final class ClaimDatabase implements AutoCloseable {
                 save.executeBatch();
             }
         });
+    }
+
+    public synchronized List<ChunkRent> loadRents() throws SQLException {
+        List<ChunkRent> rents = new ArrayList<>();
+        try (PreparedStatement query = this.connect().prepareStatement("""
+            SELECT module, world, claim_id, chunk_x, chunk_z, purchase_price, rent_price, period_days, terms_changed_at,
+              renter_id, started_at, next_payment_at, last_payment_at, last_payment_amount, late, rules, proposed_rules
+            FROM claims_rents WHERE server_id = ?""")) {
+            query.setInt(1, this.serverId);
+            try (ResultSet row = query.executeQuery()) {
+                while (row.next()) rents.add(readRent(row));
+            }
+        }
+        return rents;
+    }
+
+    private static ChunkRent readRent(ResultSet row) throws SQLException {
+        RentKey key = new RentKey(new ClaimKey(row.getString(1), row.getString(2), row.getString(3)), row.getInt(4),
+            row.getInt(5));
+        RentTerms terms = new RentTerms(row.getDouble(6), row.getDouble(7), RentPeriod.ofDays(row.getInt(8)));
+
+        String renter = row.getString(10);
+        RentContract contract = null;
+        if (renter != null) {
+            String proposed = row.getString(17);
+            contract = new RentContract(UUID.fromString(renter), readTime(row, 11), readTime(row, 12),
+                row.getObject(13) == null ? null : readTime(row, 13), row.getDouble(14), row.getBoolean(15),
+                ClaimRecordMapper.rulesFromJson(row.getString(16)),
+                proposed == null ? null : ClaimRecordMapper.rulesFromJson(proposed));
+        }
+        return new ChunkRent(key, terms, readTime(row, 9), contract);
+    }
+
+    /** The database has times in UTC, whatever the time zone of the server is. */
+    private static long readTime(ResultSet row, int column) throws SQLException {
+        return row.getObject(column, LocalDateTime.class).toInstant(ZoneOffset.UTC).toEpochMilli();
+    }
+
+    private static LocalDateTime toTime(long millis) {
+        return LocalDateTime.ofInstant(Instant.ofEpochMilli(millis), ZoneOffset.UTC);
+    }
+
+    public synchronized void saveRent(ChunkRent rent) throws SQLException {
+        try (PreparedStatement save = this.connect().prepareStatement("""
+            REPLACE INTO claims_rents (server_id, module, world, claim_id, chunk_x, chunk_z, purchase_price, rent_price,
+              period_days, terms_changed_at, renter_id, started_at, next_payment_at, last_payment_at,
+              last_payment_amount, late, rules, proposed_rules)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")) {
+            this.setKey(save, rent.key());
+            save.setDouble(7, rent.terms().purchasePrice());
+            save.setDouble(8, rent.terms().rentPrice());
+            save.setInt(9, rent.terms().period().days());
+            save.setObject(10, toTime(rent.termsChangedAt()));
+
+            RentContract contract = rent.contract();
+            for (int column = 11; column <= 18; column++) save.setObject(column, null);
+            save.setBoolean(16, contract != null && contract.late());
+            if (contract != null) {
+                save.setString(11, contract.renter().toString());
+                save.setObject(12, toTime(contract.startedAt()));
+                save.setObject(13, toTime(contract.nextPaymentAt()));
+                if (contract.lastPaymentAt() != null) {
+                    save.setObject(14, toTime(contract.lastPaymentAt()));
+                    save.setDouble(15, contract.lastPaymentAmount());
+                }
+                save.setString(17, ClaimRecordMapper.rulesToJson(contract.rules()));
+                if (contract.proposedRules() != null) {
+                    save.setString(18, ClaimRecordMapper.rulesToJson(contract.proposedRules()));
+                }
+            }
+            save.executeUpdate();
+        }
+    }
+
+    public synchronized void deleteRent(RentKey key) throws SQLException {
+        try (PreparedStatement delete = this.connect().prepareStatement(
+            "DELETE FROM claims_rents" + THIS_CLAIM + " AND chunk_x = ? AND chunk_z = ?")) {
+            this.setKey(delete, key);
+            delete.executeUpdate();
+        }
+    }
+
+    public synchronized void savePayment(RentPayment payment) throws SQLException {
+        // It can be there already, when the connection was lost right after it was saved.
+        try (PreparedStatement save = this.connect().prepareStatement("""
+            INSERT IGNORE INTO claims_rent_payments (server_id, module, world, claim_id, chunk_x, chunk_z, payment_id,
+              renter_id, owner_id, kind, amount, paid_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")) {
+            this.setKey(save, payment.key());
+            save.setString(7, payment.id().toString());
+            save.setString(8, payment.renter().toString());
+            save.setString(9, payment.owner().toString());
+            save.setString(10, payment.kind().name());
+            save.setDouble(11, payment.amount());
+            save.setObject(12, toTime(payment.paidAt()));
+            save.executeUpdate();
+        }
+    }
+
+    private void setKey(PreparedStatement statement, RentKey key) throws SQLException {
+        this.setKey(statement, key.land());
+        statement.setInt(5, key.chunkX());
+        statement.setInt(6, key.chunkZ());
     }
 
     private void setKey(PreparedStatement statement, ClaimKey key) throws SQLException {

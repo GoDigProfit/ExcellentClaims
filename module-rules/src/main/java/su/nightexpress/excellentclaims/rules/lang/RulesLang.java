@@ -107,12 +107,6 @@ public final class RulesLang implements LangContainer {
             TagWrappers.RED.wrap("You can't pickup items here!")
         );
 
-    public static final MessageLocale RULE_CHANGES_TOO_FAST = LangEntry.builder("Rules.Change.TooFast")
-        .chatMessage(
-            TagWrappers.RED.wrap("You are changing rules too fast. Wait " +
-                TagWrappers.YELLOW.wrap(CommonPlaceholders.GENERIC_TIME) + " seconds.")
-        );
-
     public static final TextLocale FILTER_SUMMARY = LangEntry.builder("Rules.Other.FilterSummary")
         .text(ClaimsPlaceholders.GENERIC_TYPE + " " +
             TagWrappers.GRAY.wrap("(" + TagWrappers.WHITE.wrap(CommonPlaceholders.GENERIC_AMOUNT) + " items)"));

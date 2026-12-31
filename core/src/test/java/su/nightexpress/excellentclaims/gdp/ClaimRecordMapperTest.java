@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import org.bukkit.configuration.file.YamlConfiguration;
@@ -113,5 +114,14 @@ class ClaimRecordMapperTest {
     void keepsAListWithSpecialCharacters() {
         List<String> lines = List.of("a \"b\", c", "<red>é</red>", "");
         assertEquals(lines, ClaimRecordMapper.listFromJson(ClaimRecordMapper.toJson(lines)));
+    }
+
+    @Test
+    void rulesAreTheSameTextWhateverTheOrderOfTheirLists() {
+        Map<String, String> rules = Map.of("a.b", "true", "c", "{\"mode\":\"x\",\"entries\":[\"b\",\"a\"]}");
+
+        Map<String, String> read = ClaimRecordMapper.rulesFromJson(ClaimRecordMapper.rulesToJson(rules));
+
+        assertEquals(Map.of("a.b", "true", "c", "{\"entries\":[\"a\",\"b\"],\"mode\":\"x\"}"), read);
     }
 }

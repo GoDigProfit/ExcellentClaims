@@ -18,6 +18,8 @@ import su.nightexpress.excellentclaims.api.core.id.Identifier;
 import su.nightexpress.excellentclaims.api.premium.PremiumFeatures;
 import su.nightexpress.excellentclaims.core.StandardMessageDispatcher;
 import su.nightexpress.excellentclaims.gdp.ClaimStorage;
+import su.nightexpress.excellentclaims.gdp.rent.RentConfiguration;
+import su.nightexpress.excellentclaims.gdp.rent.RentPerms;
 import su.nightexpress.excellentclaims.land.borders.BordersConfiguration;
 import su.nightexpress.excellentclaims.land.claim.LandBillingService;
 import su.nightexpress.excellentclaims.land.claim.LandClaimConfiguration;
@@ -72,6 +74,7 @@ public class LandsBootstrap implements ClaimModuleBootstrap {
 
         // Inject Lang & Permission before service configuration
         plugin.injectLang(LandLang.class);
+        RentPerms.load();
         plugin.registerPermissions(LandPerms.ROOT);
 
         // Create & Register Core Services
@@ -116,6 +119,7 @@ public class LandsBootstrap implements ClaimModuleBootstrap {
         LandClaimConfiguration.configure(module, landsContainer);
 
         MemberConfiguration.configure(module, landsContainer);
+        RentConfiguration.configure(module, landsContainer);
         //MergeConfiguration.configure(module, landsContainer);  // TODO If enabled
         BordersConfiguration.configure(module, landsContainer); // TODO If enabled
 

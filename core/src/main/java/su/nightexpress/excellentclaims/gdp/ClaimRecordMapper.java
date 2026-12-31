@@ -1,11 +1,13 @@
 package su.nightexpress.excellentclaims.gdp;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.UUID;
 
 import org.bukkit.configuration.ConfigurationSection;
@@ -14,6 +16,10 @@ import org.jspecify.annotations.Nullable;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.google.gson.ToNumberPolicy;
 
 import su.nightexpress.excellentclaims.gdp.ClaimRecord.Box;
@@ -81,14 +87,7 @@ public final class ClaimRecordMapper {
             config.set(path + ".Rank", member.getValue());
         }
 
-        // A rule id can contain dots, so it can not be a part of the path.
-        config.createSection(RULES);
-        index = 0;
-        for (Map.Entry<String, String> rule : claim.rules().entrySet()) {
-            String path = RULES + "." + index++;
-            config.set(path + ".rule", rule.getKey());
-            writeJson(config, path + ".value", rule.getValue());
-        }
+        writeRules(claim.rules(), config);
 
         config.set(CHUNKS, claim.chunks().stream().map(chunk -> chunk.x() + "," + chunk.z()).toList());
 
@@ -97,6 +96,54 @@ public final class ClaimRecordMapper {
             config.set(BOX_MIN, box.minX() + "," + box.minY() + "," + box.minZ());
             config.set(BOX_MAX, box.maxX() + "," + box.maxY() + "," + box.maxZ());
         }
+    }
+
+    /** @param rules the value of each rule as JSON, by its id */
+    public static void writeRules(Map<String, String> rules, ConfigurationSection config) {
+        // A rule id can contain dots, so it can not be a part of the path.
+        config.createSection(RULES);
+        int index = 0;
+        for (Map.Entry<String, String> rule : rules.entrySet()) {
+            String path = RULES + "." + index++;
+            config.set(path + ".rule", rule.getKey());
+            writeJson(config, path + ".value", rule.getValue());
+        }
+    }
+
+    /** One JSON object with the values of these rules. */
+    public static String rulesToJson(Map<String, String> rules) {
+        JsonObject object = new JsonObject();
+        rules.forEach((id, value) -> object.add(id, JsonParser.parseString(value)));
+        return GSON.toJson(object);
+    }
+
+    public static Map<String, String> rulesFromJson(String json) {
+        Map<String, String> rules = new TreeMap<>();
+        JsonParser.parseString(json).getAsJsonObject().asMap()
+            .forEach((id, value) -> rules.put(id, sortLists(GSON.toJson(value))));
+        return rules;
+    }
+
+    /** Lists in rules have no order. Sorted, two equal values are also equal as text. */
+    public static String sortLists(String json) {
+        return GSON.toJson(sortLists(JsonParser.parseString(json)));
+    }
+
+    private static JsonElement sortLists(JsonElement value) {
+        if (value.isJsonArray()) {
+            JsonArray sorted = new JsonArray();
+            value.getAsJsonArray().asList().stream()
+                .map(ClaimRecordMapper::sortLists)
+                .sorted(Comparator.comparing(JsonElement::toString))
+                .forEach(sorted::add);
+            return sorted;
+        }
+        if (value.isJsonObject()) {
+            JsonObject sorted = new JsonObject();
+            new TreeMap<>(value.getAsJsonObject().asMap()).forEach((name, child) -> sorted.add(name, sortLists(child)));
+            return sorted;
+        }
+        return value;
     }
 
     public static String toJson(List<String> list) {
@@ -131,7 +178,7 @@ public final class ClaimRecordMapper {
         return members;
     }
 
-    private static Map<String, String> readRules(ConfigurationSection config) {
+    public static Map<String, String> readRules(ConfigurationSection config) {
         Map<String, String> rules = new LinkedHashMap<>();
         for (ConfigurationSection rule : children(config, RULES)) {
             String id = rule.getString("rule");

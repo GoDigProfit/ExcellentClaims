@@ -16,16 +16,16 @@ public record DatabaseSettings(boolean enabled,
                                String password) {
 
     private static final ConfigProperty<Boolean> ENABLED = ConfigProperty.of(ConfigCodecs.BOOLEAN,
-        "Enabled",
+        "Database.Enabled",
         false,
         "Saves claims and member ranks in a MariaDB or MySQL database instead of files.",
         "Claims that are still in files are copied to the database once. Their folder is then renamed to '<world>.imported'.",
         "If the database is not reachable when the server starts, the plugin does not start and claims are NOT protected.",
-        "A change of this file needs a restart of the server."
+        "A change of the database settings needs a restart of the server."
     );
 
     private static final ConfigProperty<Integer> SERVER_ID = ConfigProperty.of(ConfigCodecs.INT,
-        "Server-Id",
+        "Database.Server-Id",
         1,
         "Identifies this Minecraft server in the database: the same number as in the config of GDPResources.",
         "Give each server that uses the same database another number."

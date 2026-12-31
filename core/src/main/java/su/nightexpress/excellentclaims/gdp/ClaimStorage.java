@@ -12,9 +12,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BiFunction;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -23,6 +25,9 @@ import org.jspecify.annotations.NullMarked;
 import su.nightexpress.excellentclaims.api.core.LifecycleComponent;
 import su.nightexpress.excellentclaims.api.rank.Rank;
 import su.nightexpress.excellentclaims.api.rule.ClaimRule;
+import su.nightexpress.excellentclaims.gdp.rent.ChunkRent;
+import su.nightexpress.excellentclaims.gdp.rent.RentKey;
+import su.nightexpress.excellentclaims.gdp.rent.RentPayment;
 import su.nightexpress.nightcore.config.FileConfig;
 import su.nightexpress.nightcore.util.FileUtil;
 
@@ -43,6 +48,9 @@ public final class ClaimStorage implements LifecycleComponent {
 
     /** The last state of each changed claim. Empty when the claim was deleted. */
     private final Map<ClaimKey, Optional<ClaimRecord>> pending = new LinkedHashMap<>();
+    /** The same for rented chunks. Empty when a chunk is not for rent any more. */
+    private final Map<RentKey, Optional<ChunkRent>>    pendingRents = new LinkedHashMap<>();
+    private final Map<UUID, RentPayment>               pendingPayments = new LinkedHashMap<>();
     /** The changes whose failure is already in the log. */
     private final Set<Object>                          reported = new HashSet<>();
     /** Copies of config files that are not in the database yet, by what they contain. */
@@ -86,6 +94,10 @@ public final class ClaimStorage implements LifecycleComponent {
                 this.logger.severe("The database is not reachable. The last changes of these claims are lost: "
                     + this.pending.keySet());
             }
+            if (!this.pendingRents.isEmpty() || !this.pendingPayments.isEmpty()) {
+                this.logger.severe("The database is not reachable. The last changes of these rents are lost: "
+                    + this.pendingRents.keySet() + " " + this.pendingPayments.values());
+            }
         }
         this.database.close();
     }
@@ -101,6 +113,33 @@ public final class ClaimStorage implements LifecycleComponent {
     private void change(ClaimKey key, Optional<ClaimRecord> claim) {
         synchronized (this.pending) {
             this.pending.put(key, claim);
+        }
+        this.flushSoon();
+    }
+
+    /** @throws IllegalStateException if the database can not be read. Rented chunks would lose their renters */
+    public List<ChunkRent> loadRents() {
+        return this.load("rented chunks", this.database::loadRents);
+    }
+
+    public void saveRent(ChunkRent rent) {
+        this.changeRent(rent.key(), Optional.of(rent));
+    }
+
+    public void deleteRent(RentKey key) {
+        this.changeRent(key, Optional.empty());
+    }
+
+    private void changeRent(RentKey key, Optional<ChunkRent> rent) {
+        synchronized (this.pending) {
+            this.pendingRents.put(key, rent);
+        }
+        this.flushSoon();
+    }
+
+    public void savePayment(RentPayment payment) {
+        synchronized (this.pending) {
+            this.pendingPayments.put(payment.id(), payment);
         }
         this.flushSoon();
     }
@@ -128,41 +167,51 @@ public final class ClaimStorage implements LifecycleComponent {
     }
 
     private void flush() {
-        Map<String, Work> copies;
-        Map<ClaimKey, Optional<ClaimRecord>> changes;
-        synchronized (this.pending) {
-            copies = new LinkedHashMap<>(this.pendingCopies);
-            changes = new LinkedHashMap<>(this.pending);
-        }
-
-        for (Map.Entry<String, Work> copy : copies.entrySet()) {
-            if (this.attempt(copy.getKey(), copy.getValue())) {
-                synchronized (this.pending) {
-                    this.pendingCopies.remove(copy.getKey(), copy.getValue());
-                }
-            }
-            else if (!this.database.isReachable()) return;
-        }
-
-        // Each claim on its own, so that one that can not be saved does not stop the others.
-        for (Map.Entry<ClaimKey, Optional<ClaimRecord>> change : changes.entrySet()) {
-            ClaimKey key = change.getKey();
-            Optional<ClaimRecord> claim = change.getValue();
-            boolean saved = this.attempt(key, () -> {
+        // Claims before rents, because the database only takes a rent of a claim that it knows.
+        boolean reachable = this.flush(this.pendingCopies, (what, work) -> what, (what, work) -> work.run())
+            && this.flush(this.pending, (key, claim) -> key, (key, claim) -> {
                 if (claim.isPresent()) this.database.save(List.of(claim.get()));
                 else this.database.delete(key);
+            })
+            && this.flush(this.pendingRents, (key, rent) -> key, (key, rent) -> {
+                if (rent.isPresent()) this.database.saveRent(rent.get());
+                else this.database.deleteRent(key);
             });
-            if (!saved) {
-                // Otherwise every claim would wait for its own timeout.
-                if (!this.database.isReachable()) return;
+        if (reachable) {
+            this.flush(this.pendingPayments, (id, payment) -> payment, (id, payment) -> this.database.savePayment(payment));
+        }
+    }
+
+    private interface Saver<K, V> {
+        void save(K key, V change) throws SQLException;
+    }
+
+    /**
+     * Saves each change on its own, so that one that can not be saved does not stop the others.
+     *
+     * @param name what the log calls a change
+     * @return false when the database is not reachable. Otherwise every change would wait for its own timeout
+     */
+    private <K, V> boolean flush(Map<K, V> pending, BiFunction<K, V, Object> name, Saver<K, V> saver) {
+        Map<K, V> changes;
+        synchronized (this.pending) {
+            changes = new LinkedHashMap<>(pending);
+        }
+
+        for (Map.Entry<K, V> entry : changes.entrySet()) {
+            K key = entry.getKey();
+            V change = entry.getValue();
+            if (!this.attempt(name.apply(key, change), () -> saver.save(key, change))) {
+                if (!this.database.isReachable()) return false;
                 continue;
             }
 
             synchronized (this.pending) {
                 // It stays when it changed again in the meantime.
-                if (this.pending.get(key) == claim) this.pending.remove(key);
+                if (pending.get(key) == change) pending.remove(key);
             }
         }
+        return true;
     }
 
     private interface Work {

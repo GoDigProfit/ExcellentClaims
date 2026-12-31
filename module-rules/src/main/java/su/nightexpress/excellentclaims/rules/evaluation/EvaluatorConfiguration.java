@@ -5,6 +5,8 @@ import su.nightexpress.excellentclaims.api.ClaimRegistry;
 import su.nightexpress.excellentclaims.api.MessageDispatcher;
 import su.nightexpress.excellentclaims.api.claim.ClaimPermissionAPI;
 import su.nightexpress.excellentclaims.api.core.DependencyContainer;
+import su.nightexpress.excellentclaims.gdp.rent.RentRegistry;
+import su.nightexpress.excellentclaims.gdp.rent.RentedClaimRegistry;
 import su.nightexpress.excellentclaims.rules.RuleRegistry;
 import su.nightexpress.excellentclaims.rules.RulesModule;
 import su.nightexpress.excellentclaims.rules.settings.RulesSettings;
@@ -20,6 +22,10 @@ public final class EvaluatorConfiguration {
         RuleRegistry rules = container.get(RuleRegistry.class);
         ClaimPermissionAPI permissions = container.get(ClaimPermissionAPI.class);
         MessageDispatcher dispatcher = container.get(MessageDispatcher.class);
+
+        // The rules of a rented chunk are those of its renter.
+        RentRegistry rents = container.getOrNull(RentRegistry.class);
+        if (rents != null) claims = new RentedClaimRegistry(claims, rents);
 
         RulesSettings settings = container.get(RulesSettings.class);
 

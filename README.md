@@ -31,15 +31,17 @@ Please see the [changelog](https://nightexpressdev.com/excellentclaims/releases)
 
 ## Database (Go Dig Profit fork)
 
+All settings that this fork adds are in `plugins/ExcellentClaims/config/gdp.yml`. An update moves them there from the older `database.yml` and `rules/settings.yml`.
+
 This fork can save its data in a MariaDB or MySQL database instead of files. The code is in the package `su.nightexpress.excellentclaims.gdp`, in `core`.
 
 1. Start the server once, then stop it.
-2. Fill in `plugins/ExcellentClaims/config/database.yml` and set `Enabled: true`. Use the same `Server-Id` and database as in the config of GDPResources.
+2. Fill in `plugins/ExcellentClaims/config/gdp.yml` and set `Database.Enabled: true`. Use the same `Server-Id` and database as in the config of GDPResources.
 3. Start the server. The claims that are in files are copied to the database once, and their folders are renamed to `<world>.imported`.
 
 If the database is not reachable when the server starts, the plugin does not start and claims are not protected. If it goes away later, changes wait in memory and are saved when it is back. They are lost if the server stops before that.
 
-A rule that is changed in the menu is saved at once, and so are new claims and claimed or removed chunks. Other changes, such as a new name, are saved every second (`Claim.Auto-Save.Interval` is only for files). `Rules.Change-Limit` in `config/rules/settings.yml` limits how many rules a player can change in the menu: 10 in 10 seconds at first. While a player keeps clicking too fast, a chat message comes at most every second (`Message-Seconds`).
+A rule that is changed in the menu is saved at once, and so are new claims and claimed or removed chunks. Other changes, such as a new name, are saved every second (`Claim.Auto-Save.Interval` is only for files). `Rule-Change-Limit` in `config/gdp.yml` limits how many rules a player can change in the menu: 10 in 10 seconds at first. While a player keeps clicking too fast, a chat message comes at most every second (`Message-Seconds`).
 
 | Table | What it has |
 | --- | --- |
@@ -49,5 +51,27 @@ A rule that is changed in the menu is saved at once, and so are new claims and c
 | `claims_rules` | The rules that were changed in each claim, with their value as JSON |
 | `claims_rule_definitions` | The name, description and icon of every rule, a copy of the files in `rules`. Names and descriptions can contain the plugin's formatting tags, like `<red>` |
 | `claims_ranks`, `claims_rank_permissions` | A copy of `config/ranks/ranks.yml`. A rank also has the permissions of all ranks with a lower priority |
+| `claims_rents` | Chunks that are for rent (without `renter_id`) or rented, with their prices, payments and rules |
+| `claims_rent_payments` | Every payment of a renter to an owner. It stays when the land is removed |
 
 `module` is `lands`, `regions` or `wilderness`. The plugin only reads claims when a world loads, so do not change these tables while the server runs: the plugin does not see it and can write over it. Change ranks in `ranks.yml` and rule names in the files in `rules`, not in the database. `/claimsreload` copies them again.
+
+## Renting chunks (Go Dig Profit fork)
+
+The owner of a land can rent its chunks to other players. This needs the database.
+
+| Command | Permission | What it does |
+| --- | --- | --- |
+| `/land rent` | `excellentclaims.lands.command.land.rent` | The rent of the chunk where the player stands: for its owner, its renter, or someone who can rent it |
+| `/land rentmanager` | `excellentclaims.lands.command.land.rentmanager` | All chunks of the player: not for rent, rentable or rented |
+
+Like the other commands, only operators have these permissions until you give them to players.
+
+- The renter pays a purchase price once, and then the rent after every day, week or month (30 days). The money goes to the owner, also when a player is offline.
+- Only the renter can build in the chunk. The owner and the members of the land are strangers there.
+- The chunk keeps the rules it had when it was rented. The owner can ask for the current rules of the land, and the renter accepts or refuses them. The renter can not change rules.
+- The owner can not send the renter away, unclaim the chunk or remove the land. The renter can leave at any time. An admin in admin mode can remove everything.
+- A renter who can not pay has some days left, and then loses the chunk. It is for rent again.
+- While the server is off, at most one rent becomes due.
+
+`Rent` in `config/gdp.yml` has the currency, the shortest period, how often the owner can change the rent of a rented chunk, and how long a renter can be late.
