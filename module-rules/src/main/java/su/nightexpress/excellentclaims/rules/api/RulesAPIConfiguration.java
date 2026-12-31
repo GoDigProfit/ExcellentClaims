@@ -5,6 +5,7 @@ import org.jspecify.annotations.NullMarked;
 import su.nightexpress.excellentclaims.api.APIContainer;
 import su.nightexpress.excellentclaims.api.core.DependencyContainer;
 import su.nightexpress.excellentclaims.api.rule.RulesAPI;
+import su.nightexpress.excellentclaims.gdp.ClaimStorage;
 import su.nightexpress.excellentclaims.rules.RuleRegistry;
 import su.nightexpress.excellentclaims.rules.evaluation.EvaluatorEngine;
 import su.nightexpress.excellentclaims.rules.evaluation.tester.RuleEvaluatorsProvider;
@@ -24,7 +25,8 @@ public final class RulesAPIConfiguration {
 
         RuleEvaluatorsProvider evaluators = new RuleEvaluatorsProvider(engine);
 
-        RulesAPI api = new RulesAPIProvider(rules, uiService, evaluators);
+        RulesAPI api = new RulesAPIProvider(rules, uiService, evaluators,
+            container.getOrNull(ClaimStorage.class) != null);
 
         apiContainer.container().register(RulesAPI.class, api);
 

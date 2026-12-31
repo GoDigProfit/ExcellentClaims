@@ -5,6 +5,7 @@ import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
 import su.nightexpress.excellentclaims.api.claim.Claim;
+import su.nightexpress.excellentclaims.api.claim.data.DataService;
 import su.nightexpress.excellentclaims.api.claim.data.DirtyFlagger;
 import su.nightexpress.excellentclaims.api.rule.RuleCategory;
 import su.nightexpress.excellentclaims.api.rule.RulesAPI;
@@ -21,11 +22,15 @@ public class RulesAPIProvider implements RulesAPI {
     private final RuleRegistry           registry;
     private final RuleUIService          uiService;
     private final RuleEvaluatorsProvider evaluators;
+    private final boolean                saveAtOnce;
 
-    public RulesAPIProvider(RuleRegistry registry, RuleUIService uiService, RuleEvaluatorsProvider evaluators) {
+    /** @param saveAtOnce if a changed rule is saved right away, and not with the next automatic save */
+    public RulesAPIProvider(RuleRegistry registry, RuleUIService uiService, RuleEvaluatorsProvider evaluators,
+                            boolean saveAtOnce) {
         this.registry = registry;
         this.uiService = uiService;
         this.evaluators = evaluators;
+        this.saveAtOnce = saveAtOnce;
     }
 
     @Override
@@ -45,7 +50,11 @@ public class RulesAPIProvider implements RulesAPI {
                                                         @Nullable RuleCategory category,
                                                         @Nullable Runnable onBack) {
 
-        Runnable dirtFlag = () -> flagger.markDirty(claim);
+        Runnable dirtFlag = () -> {
+            flagger.markDirty(claim);
+            // Not saveClaim, which would bring back a claim that was deleted while its menu was open.
+            if (this.saveAtOnce && flagger instanceof DataService<?> data) data.saveDirty();
+        };
         RuleListContext context = new RuleListContext(claim, dirtFlag, category, onBack);
 
         return this.uiService.openRules(player, context);

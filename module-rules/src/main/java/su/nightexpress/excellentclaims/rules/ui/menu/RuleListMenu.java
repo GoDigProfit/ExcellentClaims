@@ -37,6 +37,7 @@ import su.nightexpress.excellentclaims.api.claim.Claim;
 import su.nightexpress.excellentclaims.api.claim.ClaimRules;
 import su.nightexpress.excellentclaims.api.rule.ClaimRule;
 import su.nightexpress.excellentclaims.api.rule.RuleCategory;
+import su.nightexpress.excellentclaims.gdp.rules.RuleChangeGuard;
 import su.nightexpress.excellentclaims.core.Lang;
 import su.nightexpress.excellentclaims.rules.RuleRegistry;
 import su.nightexpress.excellentclaims.rules.RulesPlaceholders;
@@ -64,14 +65,17 @@ public class RuleListMenu extends AbstractObjectMenu<RuleListContext> {
 
     private final RuleRegistry     rules;
     private final RuleUIController controller;
+    private final RuleChangeGuard  guard;
 
     @Nullable
     private ItemPopulator<ClaimRule<?>> propertyPopulator;
 
-    public RuleListMenu(ClaimPlugin plugin, RuleRegistry rules, RuleUIController controller) {
+    public RuleListMenu(ClaimPlugin plugin, RuleRegistry rules, RuleUIController controller,
+                        RuleChangeGuard guard) {
         super(plugin, MenuType.GENERIC_9X6, DEFAULT_TITLE, RuleListContext.class);
         this.rules = rules;
         this.controller = controller;
+        this.guard = guard;
     }
 
     @Override
@@ -154,6 +158,8 @@ public class RuleListMenu extends AbstractObjectMenu<RuleListContext> {
             })
             .actionProvider(property -> context -> {
                 if (context.getEvent().getClick() == ClickType.DROP) {
+                    if (!this.guard.allows(context.getPlayer())) return;
+
                     RuleListContext listContext = this.getObject(context);
                     Claim claim = listContext.claim();
                     ClaimRules properties = claim.getRules();

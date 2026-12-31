@@ -86,7 +86,8 @@ public abstract class AbstractDataService<T extends Claim> implements DataServic
     }
 
     @Override
-    public void saveDirty() {
+    // One at a time: the automatic save runs on another thread, and could save an older state last.
+    public synchronized void saveDirty() {
         if (this.pendingSaves.isEmpty()) return;
 
         // Drain the queue safely

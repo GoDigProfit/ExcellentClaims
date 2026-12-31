@@ -25,6 +25,8 @@ With a newer JDK only, pass an init script (`-I`) that sets the toolchain to tha
 - `ClaimStorage`: keeps changes in memory until its own thread has saved them, and copies old claim files to the database once
 - `ClaimDatabase`: the tables. The only class with SQL
 - `ClaimRecord`: everything saved about a claim. `ClaimRecordMapper`: translates between it and the content of a claim file, which the plugin's own codecs read and write (`MemoryConfig`)
+- `ChangeLimiter`: how many changes a player can make in a period. `RuleChangeGuard` (in `module-rules`, package `gdp.rules`) uses it for the rules menu
+- `RulesAPIProvider` saves a changed rule at once when the database is on
 - `AbstractClaimIOService` chooses between files and database for all kinds of claims
 
 ## Rules

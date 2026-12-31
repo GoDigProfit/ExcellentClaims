@@ -1,0 +1,62 @@
+package su.nightexpress.excellentclaims.gdp;
+
+import java.util.ArrayDeque;
+import java.util.Deque;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
+
+import org.jspecify.annotations.NullMarked;
+
+/** Lets each player make only some changes in a period. Refused changes do not count. */
+@NullMarked
+public final class ChangeLimiter {
+
+    /**
+     * @param waitMillis how long until the next change is allowed, or 0 when this one is
+     * @param first      if this is the first refusal since a change was allowed, to tell the player only once
+     */
+    public record Answer(long waitMillis, boolean first) {
+
+        public boolean allowed() {
+            return this.waitMillis == 0;
+        }
+    }
+
+    private static final class History {
+        /** When the last changes were made, the oldest first. */
+        private final Deque<Long> changes = new ArrayDeque<>();
+        private boolean refused;
+    }
+
+    private final Map<UUID, History> players = new HashMap<>();
+
+    /**
+     * Asks for one change.
+     *
+     * @param now          the time in milliseconds, from a clock that never goes back
+     * @param maxChanges   how many changes are allowed in a period. 0 or less allows all
+     * @param periodMillis how long the period is
+     */
+    public synchronized Answer ask(UUID player, long now, int maxChanges, long periodMillis) {
+        this.players.values().removeIf(history -> now - history.changes.getLast() >= periodMillis);
+        if (maxChanges <= 0 || periodMillis <= 0) return new Answer(0, false);
+
+        History history = this.players.computeIfAbsent(player, id -> new History());
+        while (!history.changes.isEmpty() && now - history.changes.getFirst() >= periodMillis) {
+            history.changes.removeFirst();
+        }
+
+        // More than one too many when the limit was lowered in the meantime.
+        if (history.changes.size() >= maxChanges) {
+            long oldest = history.changes.stream().skip(history.changes.size() - maxChanges).findFirst().orElseThrow();
+            boolean first = !history.refused;
+            history.refused = true;
+            return new Answer(oldest + periodMillis - now, first);
+        }
+
+        history.changes.addLast(now);
+        history.refused = false;
+        return new Answer(0, false);
+    }
+}

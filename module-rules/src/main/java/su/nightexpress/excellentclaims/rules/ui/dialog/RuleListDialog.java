@@ -17,6 +17,7 @@ import su.nightexpress.excellentclaims.api.claim.ClaimRules;
 import su.nightexpress.excellentclaims.api.rule.ClaimRule;
 import su.nightexpress.excellentclaims.api.rule.filter.ElementDisplay;
 import su.nightexpress.excellentclaims.api.rule.filter.StringAdapter;
+import su.nightexpress.excellentclaims.gdp.rules.RuleChangeGuard;
 import su.nightexpress.excellentclaims.rules.behavior.FilterBehavior;
 import su.nightexpress.excellentclaims.rules.filter.FilterMode;
 import su.nightexpress.excellentclaims.rules.filter.FilteredSet;
@@ -50,11 +51,13 @@ public class RuleListDialog<T> extends Dialog<RuleDialogContext<FilteredSet<T>>>
 
     private final StringAdapter<T>  adapter;
     private final ElementDisplay<T> display;
+    private final RuleChangeGuard   guard;
 
-    public RuleListDialog(StringAdapter<T> filterType, ElementDisplay<T> display) {
+    public RuleListDialog(StringAdapter<T> filterType, ElementDisplay<T> display, RuleChangeGuard guard) {
         super();
         this.adapter = filterType;
         this.display = display;
+        this.guard = guard;
     }
 
     @Override
@@ -62,7 +65,7 @@ public class RuleListDialog<T> extends Dialog<RuleDialogContext<FilteredSet<T>>>
         Claim claim = context.claim();
         ClaimRules rules = claim.getRules();
         ClaimRule<FilteredSet<T>> rule = context.rule();
-        FilteredSet<T> filter = rules.getOrDefault(rule);
+        FilteredSet<T> filter = context.draft();
 
         List<WrappedActionButton> buttons = new ArrayList<>();
 
@@ -111,6 +114,9 @@ public class RuleListDialog<T> extends Dialog<RuleDialogContext<FilteredSet<T>>>
             })
             .handleResponse(DialogActions.APPLY, (viewer, identifier, nbtHolder) -> {
                 if (nbtHolder == null) return;
+
+                // The dialog stays open, so that nothing chosen is lost.
+                if (!this.guard.allows(player)) return;
 
                 rules.set(rule, filter);
                 context.dirtyFlag().run();

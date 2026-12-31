@@ -16,6 +16,8 @@ public class RulesSettings implements ConfigurableSettings, Prefixed {
     private boolean     allowHighFrequencyRules;
     private boolean     resetBlockAgeInBlockGrowEvent;
     private Set<String> defaultCommandBlacklist = Set.of();
+    private int         maxRuleChanges;
+    private int         ruleChangesSeconds;
 
     @Override
     public void loadFrom(FileConfig config) {
@@ -24,6 +26,8 @@ public class RulesSettings implements ConfigurableSettings, Prefixed {
         this.allowHighFrequencyRules = config.getOrSet(RulesSettingsSchema.ALLOW_HIGH_FREQUENCY_RULES);
         this.resetBlockAgeInBlockGrowEvent = config.getOrSet(RulesSettingsSchema.RULES_BLOCK_GROW_RESET_AGE);
         this.defaultCommandBlacklist = config.getOrSet(RulesSettingsSchema.RULES_COMMAND_USE_DEFAULT_BLACKLIST);
+        this.maxRuleChanges = config.getOrSet(RulesSettingsSchema.RULE_CHANGES_MAX);
+        this.ruleChangesSeconds = config.getOrSet(RulesSettingsSchema.RULE_CHANGES_SECONDS);
     }
 
     @Override
@@ -41,5 +45,13 @@ public class RulesSettings implements ConfigurableSettings, Prefixed {
 
     public Set<String> getDefaultCommandBlacklist() {
         return defaultCommandBlacklist;
+    }
+
+    public int getMaxRuleChanges() {
+        return this.maxRuleChanges;
+    }
+
+    public int getRuleChangesSeconds() {
+        return this.ruleChangesSeconds;
     }
 }

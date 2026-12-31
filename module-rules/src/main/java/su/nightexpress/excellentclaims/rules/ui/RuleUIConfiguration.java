@@ -5,11 +5,14 @@ import java.util.logging.Logger;
 
 import su.nightexpress.excellentclaims.api.ClaimPlugin;
 import su.nightexpress.excellentclaims.api.ClaimsConstants;
+import su.nightexpress.excellentclaims.api.MessageDispatcher;
 import su.nightexpress.excellentclaims.api.claim.ClaimPermissionAPI;
 import su.nightexpress.excellentclaims.api.core.DependencyContainer;
+import su.nightexpress.excellentclaims.gdp.rules.RuleChangeGuard;
 import su.nightexpress.excellentclaims.rules.RuleRegistry;
 import su.nightexpress.excellentclaims.rules.RulesModule;
 import su.nightexpress.excellentclaims.rules.editor.EditorRegistry;
+import su.nightexpress.excellentclaims.rules.settings.RulesSettings;
 import su.nightexpress.excellentclaims.rules.ui.menu.RuleListMenu;
 import su.nightexpress.excellentclaims.rules.ui.menu.RuleMenuLoader;
 import su.nightexpress.excellentclaims.rules.ui.menu.RuleMenus;
@@ -32,13 +35,15 @@ public final class RuleUIConfiguration {
 
         Path menuDir = plugin.dataPath().resolve(ClaimsConstants.DIR_MENU);
 
-        EditorRegistry editors = RuleUIRegistrar.createAndPopulateEditors(dialogs);
+        RuleChangeGuard guard = new RuleChangeGuard(container.get(RulesSettings.class),
+            container.get(MessageDispatcher.class));
+        EditorRegistry editors = RuleUIRegistrar.createAndPopulateEditors(dialogs, guard);
 
         RuleRegistry rules = container.get(RuleRegistry.class);
         RuleUIService uiService = new RuleUIService(permissions);
         RuleUIController uiController = new RuleUIController(logger, editors, uiService);
 
-        RuleListMenu rulesMenu = new RuleListMenu(plugin, rules, uiController);
+        RuleListMenu rulesMenu = new RuleListMenu(plugin, rules, uiController, guard);
         RuleMenus menus = new RuleMenus(rulesMenu);
         RuleMenuLoader menuLoader = new RuleMenuLoader(menuDir, menus);
 

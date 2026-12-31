@@ -43,6 +43,21 @@ public final class RulesSettingsSchema {
         ""
     );
 
+    public static final ConfigProperty<Integer> RULE_CHANGES_MAX = ConfigProperty.of(
+        ConfigCodecs.INT,
+        "Rules.Change-Limit.Max-Changes",
+        10,
+        "How many rule changes a player can make in the menu during the time below.",
+        "Set to 0 to turn the limit off."
+    );
+
+    public static final ConfigProperty<Integer> RULE_CHANGES_SECONDS = ConfigProperty.of(
+        ConfigCodecs.INT,
+        "Rules.Change-Limit.Seconds",
+        10,
+        "The time of the limit above, in seconds."
+    );
+
     private RulesSettingsSchema() {
     }
 }
