@@ -1,0 +1,408 @@
+package su.nightexpress.excellentclaims.gdp;
+
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.sql.Types;
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Properties;
+import java.util.UUID;
+
+import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
+
+import su.nightexpress.excellentclaims.gdp.ClaimRecord.Box;
+import su.nightexpress.excellentclaims.gdp.ClaimRecord.ChunkPosition;
+import su.nightexpress.excellentclaims.gdp.ClaimRecord.Position;
+
+/**
+ * The tables of this plugin. Several Minecraft servers can share them: this only reads and writes the rows of one
+ * server. It keeps one connection, and makes a new one when that is lost.
+ */
+@NullMarked
+public final class ClaimDatabase implements AutoCloseable {
+
+    private static final int VALID_TIMEOUT_SECONDS = 5;
+
+    private static final String CLAIM_KEY = """
+          server_id INT NOT NULL,
+          module VARCHAR(32) NOT NULL,
+          world VARCHAR(128) NOT NULL,
+          claim_id VARCHAR(128) NOT NULL,
+        """;
+    private static final String CLAIM_REFERENCE = """
+          FOREIGN KEY (server_id, module, world, claim_id)
+            REFERENCES claims_claims (server_id, module, world, claim_id) ON DELETE CASCADE
+        """;
+    private static final String OPTIONS = ") ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_bin";
+    private static final String[] TABLES = {
+        "CREATE TABLE IF NOT EXISTS claims_claims (" + CLAIM_KEY + """
+              name TEXT NOT NULL,
+              description JSON NOT NULL,
+              priority INT NOT NULL,
+              icon JSON NULL,
+              spawn_x DOUBLE NOT NULL,
+              spawn_y DOUBLE NOT NULL,
+              spawn_z DOUBLE NOT NULL,
+              spawn_yaw DOUBLE NOT NULL,
+              spawn_pitch DOUBLE NOT NULL,
+              min_x INT NULL,
+              min_y INT NULL,
+              min_z INT NULL,
+              max_x INT NULL,
+              max_y INT NULL,
+              max_z INT NULL,
+              PRIMARY KEY (server_id, module, world, claim_id)
+            """ + OPTIONS,
+        "CREATE TABLE IF NOT EXISTS claims_chunks (" + CLAIM_KEY + """
+              chunk_x INT NOT NULL,
+              chunk_z INT NOT NULL,
+              PRIMARY KEY (server_id, module, world, claim_id, chunk_x, chunk_z),
+              KEY claims_chunks_position (server_id, world, chunk_x, chunk_z),
+            """ + CLAIM_REFERENCE + OPTIONS,
+        "CREATE TABLE IF NOT EXISTS claims_owners (" + CLAIM_KEY + """
+              player_id CHAR(36) NOT NULL,
+              PRIMARY KEY (server_id, module, world, claim_id, player_id),
+              KEY claims_owners_player (player_id),
+            """ + CLAIM_REFERENCE + OPTIONS,
+        "CREATE TABLE IF NOT EXISTS claims_members (" + CLAIM_KEY + """
+              player_id CHAR(36) NOT NULL,
+              rank_id VARCHAR(128) NOT NULL,
+              PRIMARY KEY (server_id, module, world, claim_id, player_id),
+              KEY claims_members_player (player_id),
+            """ + CLAIM_REFERENCE + OPTIONS,
+        "CREATE TABLE IF NOT EXISTS claims_rules (" + CLAIM_KEY + """
+              rule_id VARCHAR(128) NOT NULL,
+              value JSON NOT NULL,
+              PRIMARY KEY (server_id, module, world, claim_id, rule_id),
+            """ + CLAIM_REFERENCE + OPTIONS,
+        """
+            CREATE TABLE IF NOT EXISTS claims_ranks (
+              server_id INT NOT NULL,
+              rank_id VARCHAR(128) NOT NULL,
+              name TEXT NOT NULL,
+              priority INT NOT NULL,
+              PRIMARY KEY (server_id, rank_id)
+            """ + OPTIONS,
+        """
+            CREATE TABLE IF NOT EXISTS claims_rank_permissions (
+              server_id INT NOT NULL,
+              rank_id VARCHAR(128) NOT NULL,
+              permission VARCHAR(64) NOT NULL,
+              PRIMARY KEY (server_id, rank_id, permission),
+              FOREIGN KEY (server_id, rank_id) REFERENCES claims_ranks (server_id, rank_id) ON DELETE CASCADE
+            """ + OPTIONS,
+    };
+
+    private static final String THIS_CLAIM = " WHERE server_id = ? AND module = ? AND world = ? AND claim_id = ?";
+    private static final String THIS_WORLD = " WHERE server_id = ? AND module = ? AND world = ?";
+
+    private final DatabaseSettings settings;
+    private final int              serverId;
+
+    private @Nullable Connection connection;
+
+    /** Connects, and makes the tables when they do not exist yet. */
+    public ClaimDatabase(DatabaseSettings settings) throws SQLException {
+        this.settings = settings;
+        this.serverId = settings.serverId();
+
+        try (Statement statement = this.connect().createStatement()) {
+            for (String table : TABLES) statement.execute(table);
+        }
+        catch (SQLException exception) {
+            this.close();
+            throw exception;
+        }
+    }
+
+    private Connection connect() throws SQLException {
+        Connection current = this.connection;
+        if (current != null) {
+            if (current.isValid(VALID_TIMEOUT_SECONDS)) return current;
+            this.close();
+        }
+
+        try {
+            // Paper contains this driver.
+            Class.forName("com.mysql.cj.jdbc.Driver");
+        }
+        catch (ClassNotFoundException exception) {
+            throw new SQLException("This server does not contain the MySQL driver", exception);
+        }
+
+        Properties options = new Properties();
+        options.setProperty("user", this.settings.user());
+        options.setProperty("password", this.settings.password());
+        options.setProperty("sslMode", "PREFERRED");
+        options.setProperty("allowPublicKeyRetrieval", "true");
+        options.setProperty("connectTimeout", "5000");
+        options.setProperty("socketTimeout", "20000");
+        // Sends many rows at once, which matters when the database is far away.
+        options.setProperty("rewriteBatchedStatements", "true");
+
+        Connection opened = DriverManager.getConnection("jdbc:mysql://" + this.settings.host() + ":"
+            + this.settings.port() + "/" + this.settings.name(), options);
+        this.connection = opened;
+        return opened;
+    }
+
+    public synchronized boolean isReachable() {
+        try {
+            this.connect();
+            return true;
+        }
+        catch (SQLException exception) {
+            return false;
+        }
+    }
+
+    public synchronized boolean exists(ClaimKey key) throws SQLException {
+        try (PreparedStatement query = this.connect().prepareStatement("SELECT 1 FROM claims_claims" + THIS_CLAIM)) {
+            this.setKey(query, key);
+            try (ResultSet row = query.executeQuery()) {
+                return row.next();
+            }
+        }
+    }
+
+    /** The claims of one module in one world, by their id. */
+    public synchronized Map<String, ClaimRecord> load(String module, String world) throws SQLException {
+        Connection connection = this.connect();
+        Map<String, ClaimRecord> claims = new LinkedHashMap<>();
+
+        this.select(connection, "SELECT claim_id, name, description, priority, icon, spawn_x, spawn_y, spawn_z, "
+            + "spawn_yaw, spawn_pitch, min_x, min_y, min_z, max_x, max_y, max_z FROM claims_claims", module, world,
+            row -> {
+                String id = row.getString(1);
+                claims.put(id, new ClaimRecord(new ClaimKey(module, world, id),
+                    row.getString(2),
+                    ClaimRecordMapper.listFromJson(row.getString(3)),
+                    row.getInt(4),
+                    row.getString(5),
+                    new Position(row.getDouble(6), row.getDouble(7), row.getDouble(8), row.getDouble(9),
+                        row.getDouble(10)),
+                    new LinkedHashSet<>(),
+                    new LinkedHashMap<>(),
+                    new LinkedHashMap<>(),
+                    new LinkedHashSet<>(),
+                    readBox(row)));
+            });
+
+        this.select(connection, "SELECT claim_id, chunk_x, chunk_z FROM claims_chunks", module, world, row -> {
+            ClaimRecord claim = claims.get(row.getString(1));
+            if (claim != null) claim.chunks().add(new ChunkPosition(row.getInt(2), row.getInt(3)));
+        });
+        this.select(connection, "SELECT claim_id, player_id FROM claims_owners", module, world, row -> {
+            ClaimRecord claim = claims.get(row.getString(1));
+            if (claim != null) claim.owners().add(UUID.fromString(row.getString(2)));
+        });
+        this.select(connection, "SELECT claim_id, player_id, rank_id FROM claims_members", module, world, row -> {
+            ClaimRecord claim = claims.get(row.getString(1));
+            if (claim != null) claim.members().put(UUID.fromString(row.getString(2)), row.getString(3));
+        });
+        this.select(connection, "SELECT claim_id, rule_id, value FROM claims_rules", module, world, row -> {
+            ClaimRecord claim = claims.get(row.getString(1));
+            if (claim != null) claim.rules().put(row.getString(2), row.getString(3));
+        });
+
+        return claims;
+    }
+
+    private static @Nullable Box readBox(ResultSet row) throws SQLException {
+        int minX = row.getInt(11);
+        if (row.wasNull()) return null;
+
+        return new Box(minX, row.getInt(12), row.getInt(13), row.getInt(14), row.getInt(15), row.getInt(16));
+    }
+
+    private interface RowReader {
+        void read(ResultSet row) throws SQLException;
+    }
+
+    private void select(Connection connection, String sql, String module, String world,
+                        RowReader reader) throws SQLException {
+        try (PreparedStatement query = connection.prepareStatement(sql + THIS_WORLD)) {
+            query.setInt(1, this.serverId);
+            query.setString(2, module);
+            query.setString(3, world);
+            try (ResultSet row = query.executeQuery()) {
+                while (row.next()) reader.read(row);
+            }
+        }
+    }
+
+    /** Saves these claims, all or none. */
+    public synchronized void save(Collection<ClaimRecord> claims) throws SQLException {
+        this.inTransaction(connection -> {
+            for (ClaimRecord claim : claims) this.save(connection, claim);
+        });
+    }
+
+    private void save(Connection connection, ClaimRecord claim) throws SQLException {
+        ClaimKey key = claim.key();
+
+        try (PreparedStatement save = connection.prepareStatement("""
+            INSERT INTO claims_claims (server_id, module, world, claim_id, name, description, priority, icon,
+              spawn_x, spawn_y, spawn_z, spawn_yaw, spawn_pitch, min_x, min_y, min_z, max_x, max_y, max_z)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON DUPLICATE KEY UPDATE name = VALUES(name), description = VALUES(description),
+              priority = VALUES(priority), icon = VALUES(icon), spawn_x = VALUES(spawn_x), spawn_y = VALUES(spawn_y),
+              spawn_z = VALUES(spawn_z), spawn_yaw = VALUES(spawn_yaw), spawn_pitch = VALUES(spawn_pitch),
+              min_x = VALUES(min_x), min_y = VALUES(min_y), min_z = VALUES(min_z), max_x = VALUES(max_x),
+              max_y = VALUES(max_y), max_z = VALUES(max_z)""")) {
+            this.setKey(save, key);
+            save.setString(5, claim.name());
+            save.setString(6, ClaimRecordMapper.toJson(claim.description()));
+            save.setInt(7, claim.priority());
+            save.setString(8, claim.icon());
+            save.setDouble(9, claim.spawn().x());
+            save.setDouble(10, claim.spawn().y());
+            save.setDouble(11, claim.spawn().z());
+            save.setDouble(12, claim.spawn().yaw());
+            save.setDouble(13, claim.spawn().pitch());
+            setBox(save, claim.box());
+            save.executeUpdate();
+        }
+
+        this.replace(connection, key, "claims_chunks", "chunk_x, chunk_z", claim.chunks(), (save, chunk) -> {
+            save.setInt(5, chunk.x());
+            save.setInt(6, chunk.z());
+        });
+        this.replace(connection, key, "claims_owners", "player_id", claim.owners(),
+            (save, owner) -> save.setString(5, owner.toString()));
+        this.replace(connection, key, "claims_members", "player_id, rank_id", claim.members().entrySet(),
+            (save, member) -> {
+                save.setString(5, member.getKey().toString());
+                save.setString(6, member.getValue());
+            });
+        this.replace(connection, key, "claims_rules", "rule_id, value", claim.rules().entrySet(), (save, rule) -> {
+            save.setString(5, rule.getKey());
+            save.setString(6, rule.getValue());
+        });
+    }
+
+    private static void setBox(PreparedStatement save, @Nullable Box box) throws SQLException {
+        if (box == null) {
+            for (int column = 14; column <= 19; column++) save.setNull(column, Types.INTEGER);
+            return;
+        }
+        save.setInt(14, box.minX());
+        save.setInt(15, box.minY());
+        save.setInt(16, box.minZ());
+        save.setInt(17, box.maxX());
+        save.setInt(18, box.maxY());
+        save.setInt(19, box.maxZ());
+    }
+
+    private interface RowWriter<T> {
+        void write(PreparedStatement save, T value) throws SQLException;
+    }
+
+    /** Makes the rows of a claim in one table the same as the values. */
+    private <T> void replace(Connection connection, ClaimKey key, String table, String columns, Collection<T> values,
+                             RowWriter<T> writer) throws SQLException {
+        try (PreparedStatement delete = connection.prepareStatement("DELETE FROM " + table + THIS_CLAIM)) {
+            this.setKey(delete, key);
+            delete.executeUpdate();
+        }
+        if (values.isEmpty()) return;
+
+        String marks = ", ?".repeat(columns.split(",").length);
+        try (PreparedStatement save = connection.prepareStatement("INSERT INTO " + table
+            + " (server_id, module, world, claim_id, " + columns + ") VALUES (?, ?, ?, ?" + marks + ")")) {
+            for (T value : values) {
+                this.setKey(save, key);
+                writer.write(save, value);
+                save.addBatch();
+            }
+            save.executeBatch();
+        }
+    }
+
+    /** The rows of the other tables are deleted with the claim. */
+    public synchronized void delete(ClaimKey key) throws SQLException {
+        try (PreparedStatement delete = this.connect().prepareStatement("DELETE FROM claims_claims" + THIS_CLAIM)) {
+            this.setKey(delete, key);
+            delete.executeUpdate();
+        }
+    }
+
+    /** Makes the ranks in the database the same as these. */
+    public synchronized void saveRanks(List<RankRecord> ranks) throws SQLException {
+        this.inTransaction(connection -> {
+            try (PreparedStatement delete = connection.prepareStatement(
+                "DELETE FROM claims_ranks WHERE server_id = ?")) {
+                delete.setInt(1, this.serverId);
+                delete.executeUpdate();
+            }
+            try (PreparedStatement saveRank = connection.prepareStatement(
+                "INSERT INTO claims_ranks (server_id, rank_id, name, priority) VALUES (?, ?, ?, ?)");
+                 PreparedStatement savePermission = connection.prepareStatement(
+                     "INSERT INTO claims_rank_permissions (server_id, rank_id, permission) VALUES (?, ?, ?)")) {
+                for (RankRecord rank : ranks) {
+                    saveRank.setInt(1, this.serverId);
+                    saveRank.setString(2, rank.id());
+                    saveRank.setString(3, rank.name());
+                    saveRank.setInt(4, rank.priority());
+                    saveRank.addBatch();
+                    for (String permission : rank.permissions()) {
+                        savePermission.setInt(1, this.serverId);
+                        savePermission.setString(2, rank.id());
+                        savePermission.setString(3, permission);
+                        savePermission.addBatch();
+                    }
+                }
+                saveRank.executeBatch();
+                savePermission.executeBatch();
+            }
+        });
+    }
+
+    private void setKey(PreparedStatement statement, ClaimKey key) throws SQLException {
+        statement.setInt(1, this.serverId);
+        statement.setString(2, key.module());
+        statement.setString(3, key.world());
+        statement.setString(4, key.id());
+    }
+
+    private interface Work {
+        void run(Connection connection) throws SQLException;
+    }
+
+    private void inTransaction(Work work) throws SQLException {
+        Connection connection = this.connect();
+        try {
+            connection.setAutoCommit(false);
+            work.run(connection);
+            connection.commit();
+            connection.setAutoCommit(true);
+        }
+        catch (SQLException | RuntimeException exception) {
+            // The database undoes an unfinished transaction when its connection closes.
+            this.close();
+            throw exception;
+        }
+    }
+
+    @Override
+    public synchronized void close() {
+        Connection current = this.connection;
+        this.connection = null;
+        if (current == null) return;
+
+        try {
+            current.close();
+        }
+        catch (SQLException ignored) {
+            // It was already lost.
+        }
+    }
+}

@@ -17,6 +17,7 @@ import su.nightexpress.excellentclaims.api.core.SimpleDependencies;
 import su.nightexpress.excellentclaims.api.core.id.Identifier;
 import su.nightexpress.excellentclaims.api.premium.PremiumFeatures;
 import su.nightexpress.excellentclaims.core.StandardMessageDispatcher;
+import su.nightexpress.excellentclaims.gdp.ClaimStorage;
 import su.nightexpress.excellentclaims.land.borders.BordersConfiguration;
 import su.nightexpress.excellentclaims.land.claim.LandBillingService;
 import su.nightexpress.excellentclaims.land.claim.LandClaimConfiguration;
@@ -75,6 +76,7 @@ public class LandsBootstrap implements ClaimModuleBootstrap {
 
         // Create & Register Core Services
         LandIOService ioService = new LandIOService(logger, landsDir, ID);
+        ioService.setStorage(container.getOrNull(ClaimStorage.class));
         LandsRepository repository = new LandsRepository();
         LandDataService dataService = new LandDataService(ioService, repository);
 

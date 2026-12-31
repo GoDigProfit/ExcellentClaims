@@ -12,12 +12,18 @@ import java.util.logging.Logger;
 import org.bukkit.World;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 
 import su.nightexpress.excellentclaims.api.claim.Claim;
 import su.nightexpress.excellentclaims.api.core.id.Identifier;
 import su.nightexpress.excellentclaims.core.claim.DefaultClaimDefinition;
 import su.nightexpress.excellentclaims.core.claim.DefaultClaimIdentity;
 import su.nightexpress.excellentclaims.core.claim.DefaultClaimRules;
+import su.nightexpress.excellentclaims.gdp.ClaimKey;
+import su.nightexpress.excellentclaims.gdp.ClaimRecord;
+import su.nightexpress.excellentclaims.gdp.ClaimRecordMapper;
+import su.nightexpress.excellentclaims.gdp.ClaimStorage;
+import su.nightexpress.excellentclaims.gdp.MemoryConfig;
 import su.nightexpress.nightcore.bridge.BukkitKeys;
 import su.nightexpress.nightcore.bridge.key.AdaptedKey;
 import su.nightexpress.nightcore.config.FileConfig;
@@ -31,10 +37,22 @@ public abstract class AbstractClaimIOService<T extends Claim, B extends Abstract
     protected final Path       directory;
     protected final Identifier domain;
 
+    /** The database, or null to use files. */
+    @Nullable
+    private ClaimStorage storage;
+
     public AbstractClaimIOService(Logger logger, Path directory, Identifier domain) {
         this.logger = logger;
         this.directory = directory;
         this.domain = domain;
+    }
+
+    public void setStorage(@Nullable ClaimStorage storage) {
+        this.storage = storage;
+    }
+
+    private ClaimKey getClaimKey(String id, AdaptedKey worldKey) {
+        return new ClaimKey(this.domain.value(), worldKey.asString(), id);
     }
 
     protected abstract B createBuilder(DefaultClaimIdentity identity);
@@ -56,6 +74,9 @@ public abstract class AbstractClaimIOService<T extends Claim, B extends Abstract
 
     public Collection<T> readClaims(AdaptedKey worldKey) {
         Path worldDir = this.getClaimsDirectory(worldKey);
+        if (this.storage != null) {
+            return this.readClaims(worldKey, this.storage.load(this.domain.value(), worldKey.asString(), worldDir));
+        }
         if (!Files.exists(worldDir)) return List.of();
 
         List<T> claims = new ArrayList<>();
@@ -74,14 +95,36 @@ public abstract class AbstractClaimIOService<T extends Claim, B extends Abstract
         return claims;
     }
 
-    public T loadClaim(AdaptedKey worldKey, Path file) throws ModelLoadException {
-        String fileName = FileUtil.getNameWithoutExtension(file);
+    private Collection<T> readClaims(AdaptedKey worldKey, Collection<ClaimRecord> records) {
+        List<T> claims = new ArrayList<>();
+        for (ClaimRecord record : records) {
+            try {
+                FileConfig config = new MemoryConfig();
+                ClaimRecordMapper.write(record, config);
+                claims.add(this.loadClaim(worldKey, record.key().id(), config));
+            }
+            catch (ModelLoadException exception) {
+                this.logger.log(Level.SEVERE, "Claim '%s' can not be loaded.".formatted(record.key()), exception);
+            }
+        }
+        return claims;
+    }
 
-        Identifier claimKey = Identifier.parse(fileName).orElseThrow(() -> {
+    public boolean claimExists(String id, AdaptedKey worldKey) {
+        // With a database, a file is a claim that is not copied to it yet.
+        if (Files.exists(this.getClaimFile(id, worldKey))) return true;
+
+        return this.storage != null && this.storage.exists(this.getClaimKey(id, worldKey));
+    }
+
+    public T loadClaim(AdaptedKey worldKey, Path file) throws ModelLoadException {
+        return this.loadClaim(worldKey, FileUtil.getNameWithoutExtension(file), FileConfig.load(file));
+    }
+
+    private T loadClaim(AdaptedKey worldKey, String id, FileConfig config) throws ModelLoadException {
+        Identifier claimKey = Identifier.parse(id).orElseThrow(() -> {
             return new ModelLoadException("Invalid claim file name");
         });
-
-        FileConfig config = FileConfig.load(file);
 
         DefaultClaimDefinition definition = config.getOrSet("Settings", DefaultClaimDefinition.class,
             new DefaultClaimDefinition());
@@ -111,6 +154,11 @@ public abstract class AbstractClaimIOService<T extends Claim, B extends Abstract
     protected abstract void createAdditionalData(@NonNull B builder);
 
     public boolean deleteClaimFile(@NonNull T claim) {
+        if (this.storage != null) {
+            this.storage.delete(this.getClaimKey(claim.id().value(), claim.getWorldKey()));
+            return true;
+        }
+
         Path file = this.getClaimFile(claim);
 
         try {
@@ -124,12 +172,21 @@ public abstract class AbstractClaimIOService<T extends Claim, B extends Abstract
     }
 
     public void writeClaim(@NonNull T claim) {
+        if (this.storage != null) {
+            FileConfig config = new MemoryConfig();
+            this.saveData(claim, config);
+            this.storage.save(ClaimRecordMapper.read(this.getClaimKey(claim.id().value(), claim.getWorldKey()), config));
+            return;
+        }
+
         Path file = this.getClaimFile(claim);
 
-        FileConfig.load(file).edit(config -> {
-            this.saveCommonData(claim, config);
-            this.saveAdditionalData(claim, config);
-        });
+        FileConfig.load(file).edit(config -> this.saveData(claim, config));
+    }
+
+    private void saveData(@NonNull T claim, FileConfig config) {
+        this.saveCommonData(claim, config);
+        this.saveAdditionalData(claim, config);
     }
 
     protected void saveCommonData(@NonNull T claim, FileConfig config) {

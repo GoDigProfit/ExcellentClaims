@@ -19,6 +19,8 @@ import su.nightexpress.excellentclaims.api.core.SimpleDependencies;
 import su.nightexpress.excellentclaims.core.Lang;
 import su.nightexpress.excellentclaims.engine.ClaimEngine;
 import su.nightexpress.excellentclaims.engine.EngineBootstrap;
+import su.nightexpress.excellentclaims.gdp.ClaimStorage;
+import su.nightexpress.excellentclaims.gdp.GdpConfiguration;
 import su.nightexpress.excellentclaims.highlighter.HighlightConfiguration;
 import su.nightexpress.excellentclaims.permission.PermissionConfiguration;
 import su.nightexpress.excellentclaims.premium.PremiumConfiguration;
@@ -68,6 +70,10 @@ public class ExcellentClaimsPlugin extends NightPlugin implements ClaimPlugin {
         dependencies.register(DialogRegistry.class, this.dialogRegistry);
         dependencies.register(UserDataManager.class, this.getUserDataManager());
         dependencies.register(ClaimRegistry.class, claims);
+
+        ClaimStorage storage = GdpConfiguration.configure(dependencies);
+        // The first component shuts down last, after all claims were saved into it.
+        if (storage != null) this.core.register(storage);
 
         PremiumConfiguration.configure(dependencies);
         AdminBypassModule bypassModule = AdminBypassBoostrap.bootstrap(dependencies);

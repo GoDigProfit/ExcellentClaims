@@ -8,11 +8,13 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 
 import su.nightexpress.excellentclaims.api.claim.ClaimPermission;
 import su.nightexpress.excellentclaims.api.core.id.Identifier;
 import su.nightexpress.excellentclaims.api.rank.Rank;
 import su.nightexpress.excellentclaims.api.rank.RankRegistry;
+import su.nightexpress.excellentclaims.gdp.ClaimStorage;
 import su.nightexpress.excellentclaims.rank.model.DefaultRankDefinition;
 import su.nightexpress.nightcore.config.FileConfig;
 import su.nightexpress.nightcore.exception.ModelLoadException;
@@ -26,10 +28,15 @@ public class RankIOService {
     private final RankRegistry registry;
     private final Logger       logger;
 
-    public RankIOService(Path file, RankRegistry registry, Logger logger) {
+    /** The database that gets a copy of the ranks, or null. */
+    @Nullable
+    private final ClaimStorage storage;
+
+    public RankIOService(Path file, RankRegistry registry, Logger logger, @Nullable ClaimStorage storage) {
         this.file = file;
         this.registry = registry;
         this.logger = logger;
+        this.storage = storage;
     }
 
     public void loadRanks() {
@@ -52,6 +59,7 @@ public class RankIOService {
         }
 
         config.saveChanges();
+        if (this.storage != null) this.storage.saveRanks(this.registry.values());
 
         this.logger.info("Loaded " + this.registry.size() + " member ranks.");
     }

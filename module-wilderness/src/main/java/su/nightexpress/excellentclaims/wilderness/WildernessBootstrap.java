@@ -16,6 +16,7 @@ import su.nightexpress.excellentclaims.api.core.SimpleDependencies;
 import su.nightexpress.excellentclaims.api.core.id.Identifier;
 import su.nightexpress.excellentclaims.api.core.settings.SettingsController;
 import su.nightexpress.excellentclaims.core.StandardMessageDispatcher;
+import su.nightexpress.excellentclaims.gdp.ClaimStorage;
 import su.nightexpress.excellentclaims.wilderness.command.WildernessCommandConfiguration;
 import su.nightexpress.excellentclaims.wilderness.data.WildernessDataService;
 import su.nightexpress.excellentclaims.wilderness.editor.WildernessEditorConfiguration;
@@ -58,6 +59,7 @@ public class WildernessBootstrap implements ClaimModuleBootstrap {
 
         // Create & Register Core Services
         WildernessIOService ioService = new WildernessIOService(logger, regionsDir, ID);
+        ioService.setStorage(container.getOrNull(ClaimStorage.class));
         WildernessRepository repository = new WildernessRepository();
         WildernessDataService dataService = new WildernessDataService(ioService, repository);
 

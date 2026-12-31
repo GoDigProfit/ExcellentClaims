@@ -18,6 +18,7 @@ import su.nightexpress.excellentclaims.api.core.SimpleDependencies;
 import su.nightexpress.excellentclaims.api.core.id.Identifier;
 import su.nightexpress.excellentclaims.api.core.settings.SettingsController;
 import su.nightexpress.excellentclaims.core.StandardMessageDispatcher;
+import su.nightexpress.excellentclaims.gdp.ClaimStorage;
 import su.nightexpress.excellentclaims.region.claim.RegionBillingService;
 import su.nightexpress.excellentclaims.region.claim.RegionClaimConfiguration;
 import su.nightexpress.excellentclaims.region.claim.validation.RegionActionValidator;
@@ -75,6 +76,7 @@ public class RegionsBootstrap implements ClaimModuleBootstrap {
 
         // Create & Register Core Services
         RegionIOService ioService = new RegionIOService(logger, regionsDir, ID);
+        ioService.setStorage(container.getOrNull(ClaimStorage.class));
         RegionsRepository repository = new RegionsRepository();
         RegionDataService dataService = new RegionDataService(ioService, repository);
 

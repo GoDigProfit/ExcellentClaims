@@ -11,6 +11,7 @@ import su.nightexpress.excellentclaims.api.ClaimsConstants;
 import su.nightexpress.excellentclaims.api.core.DependencyContainer;
 import su.nightexpress.excellentclaims.api.rank.RankRegistry;
 import su.nightexpress.excellentclaims.api.rank.RanksAPI;
+import su.nightexpress.excellentclaims.gdp.ClaimStorage;
 
 @NullMarked
 public final class RanksBootstrap {
@@ -31,7 +32,8 @@ public final class RanksBootstrap {
         RanksCodecRegistrar.registerCodecs();
 
         RankRegistry registry = new RankRegistry();
-        RankIOService rankIo = new RankIOService(ranksFile, registry, logger);
+        RankIOService rankIo = new RankIOService(ranksFile, registry, logger,
+            container.getOrNull(ClaimStorage.class));
         RanksModule module = new RanksModule(registry, rankIo);
 
         rankIo.loadRanks();

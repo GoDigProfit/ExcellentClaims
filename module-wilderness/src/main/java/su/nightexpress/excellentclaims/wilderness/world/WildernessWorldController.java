@@ -1,8 +1,5 @@
 package su.nightexpress.excellentclaims.wilderness.world;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
-
 import org.bukkit.World;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -65,8 +62,7 @@ public class WildernessWorldController extends AbstractController {
         AdaptedKey worldKey = BukkitKeys.getKey(world);
         Identifier id = Identifier.of(worldKey.value());
 
-        Path file = this.ioService.getClaimFile(id.value(), worldKey);
-        if (Files.exists(file)) return; // File exists, let global controller load it.
+        if (this.ioService.claimExists(id.value(), worldKey)) return; // Claim exists, let global controller load it.
 
         this.plugin.info("Creating new wilderness region for " + worldKey);
 
